@@ -234,7 +234,9 @@ public interface SertralineAPI {
 
     /** Checks whether the Sertraline ID stored on the stack is registered. */
     public fun isRegisteredItemStack(itemStack: ItemStack): Boolean {
-        return Sertraline.itemMap[itemStack.getSertralineId()] != null
+        // itemMap is a ConcurrentHashMap: a null key (any non-Sertraline stack) throws instead of missing.
+        val id = itemStack.getSertralineId() ?: return false
+        return Sertraline.itemMap[id] != null
     }
 
     /** Checks whether the given ID is registered. */

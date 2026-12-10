@@ -43,7 +43,11 @@ fun ItemStack.c2s(): ItemStack {
     // Corrupted/malformed payloads (or a legacy server that fails to deserialize a
     // modern item) must fall back to the incoming item instead of breaking the click.
     val deserialized = runCatching { bytes.deserializeToItemStack() }.getOrNull()
-    return if (deserialized == null || deserialized.type == Material.AIR) this else deserialized
+    if (deserialized == null || deserialized.type == Material.AIR) return this
+    // The payload carries the count from render time. The incoming stack's count is the current one
+    // (a creative client splits or merges stacks on its own), so it wins.
+    if (amount > 0) deserialized.amount = amount
+    return deserialized
 }
 /**
  * Converts a server-side item into a virtual item

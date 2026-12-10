@@ -249,6 +249,16 @@ object CustomEventListener {
     }
 
     private fun onEvent(reg: Registration, event: Event) {
+        // Resolving items reads inventories and NBT, which is only legal on the server thread. An event fired
+        // off-thread (chat, pre-login) is handled on the next tick instead; it can no longer be cancelled from there.
+        if (event.isAsynchronous && !org.bukkit.Bukkit.isPrimaryThread()) {
+            taboolib.common.platform.function.submit { dispatch(reg, event) }
+            return
+        }
+        dispatch(reg, event)
+    }
+
+    private fun dispatch(reg: Registration, event: Event) {
         val cs = reg.customSource
         if (cs != null) {
             onEventWithCustomSource(reg, event, cs)

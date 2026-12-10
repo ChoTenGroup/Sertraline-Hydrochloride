@@ -97,6 +97,14 @@ class SConfigSpec(
             val backup = File(file.parentFile, file.name + ".bak")
             if (!recoverBackup || !backup.isFile) throw failure
             val recovered = ConfigReloadGuard.parse(backup)
+            // Keep the unreadable file: the backup may be much older than the admin's last edits, and
+            // overwriting it would discard all of them rather than just the broken one.
+            runCatching {
+                java.nio.file.Files.copy(
+                    file.toPath(), File(file.parentFile, file.name + ".broken").toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
             file.writeConfigAtomically(backup.readText())
             recovered.file = file
             warningL("Config_Reload_Recovered", fileName)

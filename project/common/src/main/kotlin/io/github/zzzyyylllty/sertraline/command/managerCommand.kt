@@ -197,7 +197,10 @@ object ManagerCommand {
             val name = sender.name
             val type = resolveType(name)
             val sub = resolveSub(name)
-            val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender) else null
+            // resolveCommandUuid throws (never returns null) when no UUID can be chosen, e.g. from console.
+            val uuid = if (type == ManagerType.PRIVATE) {
+                runCatching { resolveCommandUuid(sender) }.getOrNull()
+            } else null
 
             val items = when (type) {
                 ManagerType.PUBLIC -> Sertraline.manager.public.getAll(sub)
@@ -256,7 +259,12 @@ object ManagerCommand {
         val name = sender.name
         val type = resolveType(name)
         val sub = resolveSub(name)
-        val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender) else null
+        val uuid = if (type == ManagerType.PRIVATE) {
+            runCatching { resolveCommandUuid(sender) }.getOrNull() ?: run {
+                sender.sendStringAsComponent(sender.langText("Manager_Error_No_UUID"))
+                return
+            }
+        } else null
         val item = Sertraline.manager.getItem(type, sub, itemId, uuid)
         if (item == null) {
             sender.sendStringAsComponent(sender.langText("Manager_Info_Not_Found", itemId))

@@ -27,6 +27,6 @@ fun joinAttributes(event: PlayerJoinEvent) = SertralineAttributeEngine.requestRe
 
 @SubscribeEvent
 fun respawnAttributes(event: PlayerRespawnEvent) {
-    SertralineAttributeEngine.clear(event.player)
+    SertralineAttributeEngine.resetDerivedState(event.player)
     SertralineAttributeEngine.requestRefresh(event.player)
 }

@@ -175,7 +175,26 @@ object SertralineAttributeEngine {
 
     fun requestRefresh(entity: LivingEntity) {
         if (entity is Player) AttributeManager.refreshAttributes(entity)
-        else taboolib.common.platform.function.submit { if (entity.isValid) refresh(entity) }
+        else taboolib.common.platform.function.submit {
+            if (entity.isValid) refresh(entity)
+            // Never refreshed and already gone: nothing else would ever drop its external modifiers.
+            else if (entity.uniqueId !in tracked) external.remove(entity.uniqueId)
+        }
+    }
+
+    /**
+     * Drops the vanilla modifiers and the derived caches of [entity] but keeps its external (API) modifiers.
+     *
+     * For a respawn: the attribute instances are replaced, so the applied state must be rebuilt, but modifiers
+     * that other plugins registered through the API are not derived from gear and must survive.
+     */
+    fun resetDerivedState(entity: LivingEntity) {
+        check(Bukkit.isPrimaryThread()) { "Use the server thread" }
+        AttributeVanillaSync.clear(entity)
+        totals.remove(entity.uniqueId)
+        baseCache.remove(entity.uniqueId)
+        failures.remove(entity.uniqueId)
+        AttributeItemModifiers.clear(entity.uniqueId)
     }
 
     fun clear(uuid: UUID) {
@@ -220,7 +239,9 @@ object SertralineAttributeEngine {
             if (tick % due == 0L) refreshSafely(player)
         }
         for (entity in tracked.values.toList()) {
-            if (entity is Player) continue
+            // Online players are handled above and cleaned up on quit. Player-typed entities that are not
+            // online (NPC plugins) never fire a quit event, so they go through the same cleanup as mobs.
+            if (entity is Player && entity.isOnline) continue
             if (!entity.isValid || entity.isDead) clear(entity)
             else if (tick % minOf(interval, AttributeItemModifiers.interval(entity.uniqueId), baseInterval) == 0L) refreshSafely(entity)
         }

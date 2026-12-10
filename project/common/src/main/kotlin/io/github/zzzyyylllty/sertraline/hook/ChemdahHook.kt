@@ -37,6 +37,16 @@ class ItemSertraline(material: String, flags: List<Flags>, data: List<DataMatch>
         return this.getSertralineId() ?: "@vanilla"
     }
 
+    /**
+     * Numeric comparison for var/val matches. A missing or non-numeric side is "no match": it used to be
+     * `"null".toDouble()`, which threw out of Chemdah's matcher for every item lacking the key.
+     */
+    private fun compareNumbers(value: Any?, expected: Any?, test: (Double, Double) -> Boolean): Boolean {
+        val left = (value as? Number)?.toDouble() ?: value?.toString()?.toDoubleOrNull() ?: return false
+        val right = (expected as? Number)?.toDouble() ?: expected?.toString()?.toDoubleOrNull() ?: return false
+        return test(left, right)
+    }
+
     override fun match(item: ItemStack): Boolean {
         return matchType(item.sID()) && matchMetaData(item)
     }
@@ -55,10 +65,10 @@ class ItemSertraline(material: String, flags: List<Flags>, data: List<DataMatch>
                 CheckType.EQUALS_NO_INFER -> value != matchValue
                 CheckType.EQUALS_MEMORY -> value === matchValue
                 CheckType.EQUALS_IGNORE_CASE -> value.toString().equals(matchValue.toString(), true)
-                CheckType.GT -> value.toString().toDouble() > matchValue.toString().toDouble()
-                CheckType.GTE -> value.toString().toDouble() >= matchValue.toString().toDouble()
-                CheckType.LT -> value.toString().toDouble() < matchValue.toString().toDouble()
-                CheckType.LTE -> value.toString().toDouble() < matchValue.toString().toDouble()
+                CheckType.GT -> compareNumbers(value, matchValue) { a, b -> a > b }
+                CheckType.GTE -> compareNumbers(value, matchValue) { a, b -> a >= b }
+                CheckType.LT -> compareNumbers(value, matchValue) { a, b -> a < b }
+                CheckType.LTE -> compareNumbers(value, matchValue) { a, b -> a <= b }
                 CheckType.CONTAINS -> value.toString().contains(matchValue.toString())
                 CheckType.IN -> (matchValue as? List<*>?)?.contains(value) ?: false
             }
@@ -70,10 +80,10 @@ class ItemSertraline(material: String, flags: List<Flags>, data: List<DataMatch>
                 CheckType.EQUALS_NO_INFER -> value != matchValue
                 CheckType.EQUALS_MEMORY -> value === matchValue
                 CheckType.EQUALS_IGNORE_CASE -> value.toString().equals(matchValue.toString(), true)
-                CheckType.GT -> value.toString().toDouble() > matchValue.toString().toDouble()
-                CheckType.GTE -> value.toString().toDouble() >= matchValue.toString().toDouble()
-                CheckType.LT -> value.toString().toDouble() < matchValue.toString().toDouble()
-                CheckType.LTE -> value.toString().toDouble() < matchValue.toString().toDouble()
+                CheckType.GT -> compareNumbers(value, matchValue) { a, b -> a > b }
+                CheckType.GTE -> compareNumbers(value, matchValue) { a, b -> a >= b }
+                CheckType.LT -> compareNumbers(value, matchValue) { a, b -> a < b }
+                CheckType.LTE -> compareNumbers(value, matchValue) { a, b -> a <= b }
                 CheckType.CONTAINS -> value.toString().contains(matchValue.toString())
                 CheckType.IN -> (matchValue as? List<*>?)?.contains(value) ?: false
             }
@@ -93,10 +103,10 @@ class ItemSertraline(material: String, flags: List<Flags>, data: List<DataMatch>
                 CheckType.EQUALS_NO_INFER -> !value.contains(matchValue.toString())
                 CheckType.EQUALS_MEMORY -> value.contains(matchValue.toString())
                 CheckType.EQUALS_IGNORE_CASE -> value.contains(matchValue.toString().lowercase())
-                CheckType.GT -> value.size < matchValue.asInt()
-                CheckType.GTE -> value.size <= matchValue.asInt()
-                CheckType.LT -> value.size > matchValue.asInt()
-                CheckType.LTE -> value.size >= matchValue.asInt()
+                CheckType.GT -> value.size > matchValue.asInt()
+                CheckType.GTE -> value.size >= matchValue.asInt()
+                CheckType.LT -> value.size < matchValue.asInt()
+                CheckType.LTE -> value.size <= matchValue.asInt()
                 CheckType.CONTAINS -> value.toString().contains(matchValue.toString())
                 CheckType.IN -> (matchValue as? List<*>?)?.contains(value) ?: false
             }

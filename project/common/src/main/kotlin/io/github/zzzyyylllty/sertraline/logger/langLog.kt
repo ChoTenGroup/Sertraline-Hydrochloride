@@ -120,28 +120,24 @@ fun severeS(message: String) {
         consoleSender.sendStringAsComponent("<gray>$prefix [<#ff6600>ERROR</#ff6600>]</gray> <#ffccbb>$message")
     }
 }
+// Sent directly: the scheduler is not available while the plugin is being disabled.
 fun debugSSync(message: String) {
-    submit(async = allowAsyncLog) {
-        consoleSender.sendStringAsComponent("<gray>$prefix [<#ddaa77>DEBUG</#ddaa77>]</gray> <#aaaaaa>$message")
-    }
+    consoleSender.sendStringAsComponent("<gray>$prefix [<#ddaa77>DEBUG</#ddaa77>]</gray> <#aaaaaa>$message")
 }
 
+// Sent directly: the scheduler is not available while the plugin is being disabled.
 fun infoSSync(message: String) {
-    submit(async = allowAsyncLog) {
-        consoleSender.sendStringAsComponent("<gray>$prefix [<#66ccff>INFO</#66ccff>]</gray> <reset>$message")
-    }
+    consoleSender.sendStringAsComponent("<gray>$prefix [<#66ccff>INFO</#66ccff>]</gray> <reset>$message")
 }
 
+// Sent directly: the scheduler is not available while the plugin is being disabled.
 fun warningSSync(message: String) {
-    submit(async = allowAsyncLog) {
-        consoleSender.sendStringAsComponent("<gray>$prefix [<#ffee66>WARN</#ffee66>]</gray> <#eeeeaa>$message")
-    }
+    consoleSender.sendStringAsComponent("<gray>$prefix [<#ffee66>WARN</#ffee66>]</gray> <#eeeeaa>$message")
 }
 
+// Sent directly: the scheduler is not available while the plugin is being disabled.
 fun severeSSync(message: String) {
-    submit(async = allowAsyncLog) {
-        consoleSender.sendStringAsComponent("<gray>$prefix [<#ff6600>ERROR</#ff6600>]</gray> <#ffccbb>$message")
-    }
+    consoleSender.sendStringAsComponent("<gray>$prefix [<#ff6600>ERROR</#ff6600>]</gray> <#ffccbb>$message")
 }
 
 fun CommandSender.sendStringAsComponent(message: String) {

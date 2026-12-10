@@ -116,7 +116,8 @@ fun onCommonPrepareCraft(event: PrepareItemCraftEvent) {
 
     if (checkItemsForBlock(event.inventory.matrix, "disable-crafting", isVanilla)) {
         event.inventory.result = null
-        sendBlockMessage(player, "crafting-blocked")
+        // Only when something would have been crafted: the event fires on every grid change.
+        if (event.recipe != null) sendBlockMessage(player, "crafting-blocked")
     }
 }
 

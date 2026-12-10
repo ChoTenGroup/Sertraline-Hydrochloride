@@ -81,13 +81,17 @@ class ActionTryRun(
         }
 
         private fun resolveClass(typeName: String): Class<*>? {
-            return classCache.getOrPut(typeName) {
-                try {
-                    Class.forName(typeName)
-                } catch (_: ClassNotFoundException) {
-                    null
-                }
-            }
+            classCache[typeName]?.let { return it }
+            // A ConcurrentHashMap cannot hold null, so an unknown name is simply not cached. Storing it used to
+            // throw inside the completion callback, which left the action's future incomplete forever.
+            val resolved = try {
+                Class.forName(typeName)
+            } catch (_: ClassNotFoundException) {
+                null
+            } catch (_: LinkageError) {
+                null
+            } ?: return null
+            return classCache.putIfAbsent(typeName, resolved) ?: resolved
         }
 
         private fun matchesType(exception: Throwable, typeName: String): Boolean {

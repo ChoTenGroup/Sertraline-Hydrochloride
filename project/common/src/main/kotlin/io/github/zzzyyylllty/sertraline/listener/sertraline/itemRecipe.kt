@@ -63,6 +63,8 @@ fun onCraftItem(event: CraftItemEvent) {
     val recipeData = SertralineRecipeManager.getRecipeData(recipe.key) ?: return
 
     if (recipeData.result.functions.isEmpty()) return
+    // The event also fires for result-slot clicks that take nothing (e.g. an incompatible item on the cursor).
+    if (event.action == org.bukkit.event.inventory.InventoryAction.NOTHING) return
     val player = event.whoClicked as? Player ?: return
 
     recipeData.result.functions.forEach { func ->

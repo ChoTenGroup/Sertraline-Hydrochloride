@@ -114,8 +114,15 @@ internal object PacketItemRendering {
 
     private val cache by lazy {
         Caffeine.newBuilder().maximumSize(4096).expireAfterWrite(2, TimeUnit.SECONDS)
-            .build<RenderKey, Rendered>().asMap()
+            .build<RenderKey, List<Rendered>>().asMap()
     }
+
+    /**
+     * Entries kept per key. The key only hashes the custom data, so stacks of one template that differ in
+     * damage, enchantments or name share it. With a single entry per key such siblings evicted each other on
+     * every render, and each eviction scheduled another inventory resend - an endless resend loop.
+     */
+    private const val BUCKET_SIZE = 8
     private val queue = ArrayBlockingQueue<Request>(512)
     private val pending = ConcurrentHashMap.newKeySet<RenderKey>()
     private val scheduled = AtomicBoolean()
@@ -126,8 +133,8 @@ internal object PacketItemRendering {
         val data = item.nbt ?: item.getComponent(ComponentTypes.CUSTOM_DATA).orElse(null) ?: return item
         if (data.getStringTagOrNull("sertraline_id") == null) return item
         val key = RenderKey(viewer, item.type, item.amount, data.hashCode())
-        val cached = cache[key]
-        if (cached != null && cached.original == item) return cached.result?.copy() ?: item
+        val cached = cache[key]?.firstOrNull { it.original == item }
+        if (cached != null) return cached.result?.copy() ?: item
         if (Bukkit.isPrimaryThread()) return compute(player, item, key)?.copy() ?: item
 
         if (pending.add(key)) {
@@ -169,7 +176,11 @@ internal object PacketItemRendering {
             if (reportedErrors.add(e.javaClass)) warningS("Could not render a Sertraline packet item: ${e.message}")
             null
         }
-        cache[key] = Rendered(item.copy(), result)
+        val entry = Rendered(item.copy(), result)
+        cache.compute(key) { _, bucket ->
+            if (bucket == null) listOf(entry)
+            else (bucket.filterNot { it.original == entry.original } + entry).takeLast(BUCKET_SIZE)
+        }
         return result
     }
 

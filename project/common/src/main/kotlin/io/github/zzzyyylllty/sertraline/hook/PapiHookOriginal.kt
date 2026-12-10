@@ -121,9 +121,7 @@ class PapiHookOriginal(plugin: BukkitPlugin) : PlaceholderExpansion() {
             data["player"] = player
             val graaljs = params.removePrefix("graaljs:").removePrefix("gjs:")
 
-            graaljs?.let {
-                GraalJsUtil.cachedEval(it, data)
-            }
+            return GraalJsUtil.cachedEval(graaljs, data).defaultValue(def)
 
         } else if (params.startsWith("fluxon:") || params.startsWith("fl:")) {
             val data = mutableMapOf<String, Any?>()

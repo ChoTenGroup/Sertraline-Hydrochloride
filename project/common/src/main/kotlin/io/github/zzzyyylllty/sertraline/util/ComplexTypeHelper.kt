@@ -7,27 +7,39 @@ import com.cryptomorin.xseries.XItemStack
 import java.util.*
 
 class ComplexTypeHelper(val input: Any?) {
+    /**
+     * Script lines given either as a list or as a single (possibly multi-line) string. A scalar used to be
+     * dropped by the list cast, which turned `condition: "..."` into "no condition" - the action then ran
+     * unconditionally.
+     */
+    private fun asLines(raw: Any?): List<String>? = when (raw) {
+        null -> null
+        is List<*> -> raw.mapNotNull { it?.toString() }
+        is String -> raw.textLines().ifEmpty { null }
+        else -> listOf(raw.toString())
+    }
+
     fun getAsActions(): Map<String, List<Action>>? {
         val content = input as? Map<*,*> ?: return null
 
         val actions = LinkedHashMap<String, List<Action>>()
         content.forEach {
-            val rawList = it.value as? List<Map<*,*>>?
+            val rawList = (it.value as? List<*>)?.filterIsInstance<Map<*, *>>()
             val list = mutableListOf<Action>()
             rawList?.forEach { it ->
                 list.add(Action(
-                    it["condition"] as? List<String>?,
+                    asLines(it["condition"]),
                     it["async"] as? Boolean?,
-                    it["kether"] as? List<String>?,
+                    asLines(it["kether"]),
                     it["javascript"] as? String?,
                     it["jexl"] as? String?,
                     it["fluxon"] as? String?,
                     it["graaljs"] as? String?,
-                    it["mythic"] as? List<String>?
+                    asLines(it["mythic"])
                     // it["kotlinscript"] as? String?,
                 ))
             }
-            actions[it.key as String] = list
+            actions[it.key.toString()] = list
         }
         return actions
     }

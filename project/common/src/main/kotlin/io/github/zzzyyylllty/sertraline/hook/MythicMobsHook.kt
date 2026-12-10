@@ -95,9 +95,16 @@ object MythicHook {
                 devLog("[Sertraline][DEBUG][MM_DROP] SKIP item not found: '${parsed.itemId}' (generateItemStack returned null)")
                 return@forEach
             }
-            item.amount = parsed.nextAmount()
-            drops += item
-            devLog("[Sertraline][DEBUG][MM_DROP] OK item=${parsed.itemId} amount=${item.amount} type=${item.type}")
+            // Split into legal stacks: an oversized stack is dropped as one entity and cannot be saved.
+            val total = parsed.nextAmount()
+            val perStack = item.maxStackSize.coerceAtLeast(1)
+            var remaining = total
+            while (remaining > 0) {
+                val size = minOf(remaining, perStack)
+                drops += item.clone().apply { amount = size }
+                remaining -= size
+            }
+            devLog("[Sertraline][DEBUG][MM_DROP] OK item=${parsed.itemId} amount=$total type=${item.type}")
         }
     }
 

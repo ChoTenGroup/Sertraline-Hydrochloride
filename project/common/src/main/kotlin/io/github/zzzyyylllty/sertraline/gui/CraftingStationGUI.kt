@@ -296,15 +296,6 @@ object CraftingStationManager {
                 }
                 return
             }
-            for (condition in conditions) {
-                if (condition.agents != null) {
-                    for ((key, script) in condition.agents) {
-                        if (key.equals("onSuccess", ignoreCase = true)) {
-                            executeAgentScript(key, script, player, mapOf("recipe" to recipe.displayName))
-                        }
-                    }
-                }
-            }
         }
 
         // Atomically check and consume input items (fixes the TOCTOU race condition)
@@ -314,6 +305,16 @@ object CraftingStationManager {
             val msg = SertralineSettings.msgMissingIngredients
             PlatformCompat.sendComponent(player, msg.replace("{display_name}", missingName).toComponent())
             return
+        }
+
+        // Condition onSuccess agents run only once the craft really starts. Running them before the
+        // ingredient check let a click with missing ingredients trigger them (e.g. a payment) for nothing.
+        conditions?.forEach { condition ->
+            condition.agents?.forEach { (key, script) ->
+                if (key.equals("onSuccess", ignoreCase = true)) {
+                    executeAgentScript(key, script, player, mapOf("recipe" to recipe.displayName))
+                }
+            }
         }
 
         val timeSeconds = (runCatching { recipe.time.evalKetherString(player)?.toDoubleOrNull() }.getOrNull()

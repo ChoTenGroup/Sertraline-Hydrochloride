@@ -39,7 +39,8 @@ class ActionSertraline {
         override fun run(frame: ScriptFrame): CompletableFuture<Int> {
             val player = frame.getBukkitPlayer(playerName)
             return frame.run(amount).int { amt ->
-                var remaining = amt
+                // A negative amount would make `take` negative below and add items instead of removing them.
+                var remaining = amt.coerceAtLeast(0)
                 val inv = player.inventory
                 for (i in 0 until inv.size) {
                     val stack = inv.getItem(i) ?: continue
@@ -51,7 +52,7 @@ class ActionSertraline {
                         if (remaining <= 0) break
                     }
                 }
-                amt - remaining
+                amt.coerceAtLeast(0) - remaining
             }
         }
     }

@@ -234,6 +234,8 @@ fun socketGem(
     method: GemSocketMethod = GemSocketMethod.API,
 ): GemSocketResult {
     if (weapon.isNotExist()) return GemSocketResult.WEAPON_NOT_SERTRALINE
+    // The gem state is stored on the stack, so socketing a stack of N would copy one gem onto N items.
+    if (weapon.amount != 1) return GemSocketResult.METHOD_NOT_ALLOWED
     if (gem.isNotExist() || gem.amount <= 0) return GemSocketResult.GEM_NOT_SERTRALINE
 
     val weaponTag = weapon.getItemTag(true)

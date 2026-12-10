@@ -70,6 +70,10 @@ fun onGemSocketClick(e: InventoryClickEvent) {
     val weapon = e.currentItem?.takeUnless { it.isNotExist() } ?: return
 
     if (!gem.hasItemMeta() || !weapon.hasItemMeta()) return
+    // A stacked target would receive the gem on every item of the stack; leave the click to vanilla.
+    if (weapon.amount != 1) return
+    // Result slots hold a preview that is recomputed, so a gem socketed there would simply be lost.
+    if (e.slotType == org.bukkit.event.inventory.InventoryType.SlotType.RESULT) return
     val gemTemplate = itemTemplateForStack(gem, player) ?: return
     val gemDef = gemTemplate.getGemDefinition() ?: return
     val weaponTag = weapon.getItemTag(true)

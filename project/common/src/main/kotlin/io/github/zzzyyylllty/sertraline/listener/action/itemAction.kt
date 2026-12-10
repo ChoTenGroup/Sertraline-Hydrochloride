@@ -20,7 +20,7 @@ import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemBreakEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
-import org.bukkit.event.player.PlayerLoginEvent
+import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.inventory.EquipmentSlot
@@ -75,8 +75,10 @@ fun onShoot(e: EntityShootBowEvent) {
     throttleAction(ThrottleActionLink(uuid, "onShoot"), param)
 }
 
+// PlayerJoinEvent, not PlayerLoginEvent: at login the saved player data has not been loaded yet, so the
+// inventory is still empty and no item could ever trigger.
 @SubscribeEvent
-fun onLogin(e: PlayerLoginEvent) {
+fun onLogin(e: PlayerJoinEvent) {
     val inv = e.player.inventory
     val uuid = e.player.uniqueId.toString()
     throttleAction(ThrottleActionLink(uuid, "onLogin", "main"), ThrottleActionParam(e.player, e, null, inv.itemInMainHand))

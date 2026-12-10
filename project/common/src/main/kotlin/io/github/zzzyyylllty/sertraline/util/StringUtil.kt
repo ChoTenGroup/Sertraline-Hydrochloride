@@ -2,7 +2,9 @@ package io.github.zzzyyylllty.sertraline.util
 
 import java.util.Locale
 
-private val loc: Locale by lazy { Locale.getDefault() }
+// Locale.ROOT: these are used for identifiers (material names, enum constants). With the default locale a
+// Turkish/Azeri JVM turns "iron_sword" into "İRON_SWORD" and every lookup containing an 'i' fails.
+private val loc: Locale = Locale.ROOT
 
 fun String.toLowerCase(): String = lowercase(loc)
 fun String.toUpperCase(): String = uppercase(loc)
@@ -29,8 +31,10 @@ fun CharSequence.textLines(): List<String> {
             }
             '\r' -> {
                 result.add(subSequence(start, i).toString())
+                // Skip the '\n' of a CRLF pair as well, so the loop does not see it as a second break
+                // (it used to, with start already past it, and threw on subSequence(start, i)).
+                if (i + 1 < length && this[i + 1] == '\n') i++
                 start = i + 1
-                if (start < length && this[start] == '\n') start++
             }
         }
         i++
