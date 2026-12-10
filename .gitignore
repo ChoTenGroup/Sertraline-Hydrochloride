@@ -24,3 +24,6 @@ replay_pid*.log
 docs/probe-plugin/out/
 docs/probe-plugin/*.jar
 docs/node/*-result.txt
+
+# ===== 本地发布指南（含发布流程，禁止提交）=====
+CLAUDE.local.md

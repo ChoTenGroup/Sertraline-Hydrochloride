@@ -85,6 +85,7 @@ sertraline:
   lore-format: loreformat  # Lore 格式 ID
   vals:                      # 静态值（编译时确定）
     some_constant: 100
+  tags: [material, food]     # 分类标签列表；单个字符串或逗号分隔字符串也会被转为列表
   vars:                      # 变量数据（可持久化到 NBT）
     count: 0
     player_name: "%player_name%"

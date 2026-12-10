@@ -1,6 +1,6 @@
 
 [versions]
-sertraline = "3.13.2.2"
+sertraline = "3.13.3.3"
 coroutines = "1.7.3"
 junit = "4.13.2"
 taboolib = "6.3.0-8f586e4"

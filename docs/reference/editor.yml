@@ -9,6 +9,11 @@ sertraline:vals:
   tags:
     - SERTRALINE
     - VARIABLES
+sertraline:tags:
+  config: sertraline.tags
+  material: name_tag
+  tags:
+    - SERTRALINE
 sertraline:vars:
   config: sertraline.vars
   material: anvil

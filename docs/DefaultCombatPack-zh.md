@@ -1,22 +1,21 @@
 # 默认战斗属性包
 
-本包只增加资源配置，不改 Kotlin/Java 源码。属性由现有 AttributeAPI 汇总，伤害规则由同步全局监听器执行。
+Sertraline 在代码中注册 11 项战斗属性，由同步 Bukkit 监听器处理伤害和发射物快照。
 
-## 安装与重载
+## 配置与升级
 
-首次安装会随默认资源释放。已有服务器不会自动覆盖配置，需要合并或复制以下文件到 `plugins/Sertraline/` 下的对应目录：
+编辑 `plugins/Sertraline/` 下的 [`settings/default-combat.yml`](../project/common-files/src/main/resources/settings/default-combat.yml)，然后执行 `/sertraline reload`。插件首次使用时会生成该文件。
 
-- `project/common-files/src/main/resources/attributes/default.yml`：把 `attributes` 下的 `sertraline:*` 定义合并到现有属性文件；保留服务器已有定义，避免同名 ID 重复。
-- `project/common-files/src/main/resources/global-listeners/default-combat.yml`
-- `project/common-files/src/main/resources/workspace/default/default_combat_weapons.yml`
-- `project/common-files/src/main/resources/workspace/default/default_combat_armor.yml`
+- `enabled` 控制伤害结算和新发射物快照。属性 ID 仍可供物品和 API 使用。总开关 `attribute.enable` 同样适用于战斗包。
+- `defense-scale` 是将同类型伤害减半所需的防御值，默认是 100。
+- `critical-chance-cap` 和 `critical-bonus-cap` 是结算时使用的暴击上限。概率 1 代表 100%，暴击加成 0.5 代表额外 50% 伤害。
+- `attributes.<id>` 设置各项属性的 `base`、`min`、`max`，此处的 ID 省略 `sertraline:` 前缀。
 
-执行 `/sertraline reload`，确认没有属性或脚本错误。使用 `/sertralineitem give <物品ID>` 获取样例。需要启用 `attribute.enable`。
-监听器使用 GraalJS。`config.yml` 中的 `script.graaljs.allow-java-type: true` 允许 `Java.type` 查找 Java、Bukkit 和插件类；已有配置缺少该项时默认开启，配置同步会补齐此项。
-设为 `false` 会禁止通过类名查找类；修改后执行 `/sertraline reload`，下一次脚本执行会按新设置重建缓存上下文。本包监听器需要此项开启。
-`defaultData` 已注入的 `Bukkit`、`AttributeAPI`、`bukkitPlugin`、`scheduler` 等变量可直接使用，不需要 `Java.type`；此开关控制额外的类名查找，不影响这些变量的注入。
-关闭 `attribute.enable` 后，两项监听器均跳过处理，包括已有进攻属性快照的箭矢。
-移走监听器文件并重载可停用本包伤害规则。已有其他战斗插件时，应根据需要选择一套伤害处理规则，避免重复结算。
+升级后，重载会提示处理旧的 `attributes/default.yml` 和 `global-listeners/default-combat.yml`。请先把要保留的自定义定义和监听器移到其他文件，将调整过的默认战斗数值转入 `settings/default-combat.yml`，再删除旧文件。迁移期间，新文件中的同名自定义属性或运算优先生效。随包提供的旧版示例已更名并全部注释。
+
+全局监听器目录会跳过 `default_combat_damage` 和 `default_combat_projectile_snapshot` 这两个旧名称，防止改名后的备份再次参与结算。若继续使用基于它们修改过的自定义脚本，请替换监听器名称并关闭内置战斗结算。
+
+已有其他伤害结算插件时，选择一套战斗规则即可。执行 `/sertralineitem give combat_guard_sword` 可以试用样例装备。
 
 ## 属性与公式
 
@@ -59,6 +58,8 @@
 吸收生命使最终伤害为零时，仍先加入附伤，再由 Bukkit 重新计算吸收；不能把吸收生命当成完全格挡。
 默认附伤为固定数值，不额外按近战蓄力或弓蓄力缩放；可在监听器中调整平衡。
 
+发射物快照使用实体持久数据，支持 Minecraft 1.14 及以上版本。
+
 ## 默认物品
 
 | ID | 名称 | 加成 |
@@ -82,10 +83,4 @@
 
 ## 验证
 
-运行 `python docs/tests/default_combat_test.py`（需要 Python、PyYAML 与 Node.js）。
-测试读取真实 YAML 并执行其中的监听脚本，验证类型分流、混合伤害、防御、暴击、取消/零伤害与箭矢快照。
-这是模拟 Bukkit 对象的脚本测试；服务器最终伤害、装备读取与其他插件兼容性仍需在目标服务器验证。
-
-设置 `COMBAT_TEST_CLASSPATH` 为以系统路径分隔符连接的 GraalJS/Polyglot/Truffle、Bukkit/Paper API、Guava 及 API 所需 Adventure 依赖后，
-可运行 `python docs/tests/default_combat_test.py --runtime`（另需 JDK）。这会使用真实 GraalJS 和 Bukkit API 检查类名查找、脚本初始化、伤害方法重载及 DOUBLE PDC 写入类型。
-此项检查仅模拟属性引擎的启用标志，不启动 Minecraft 服务器。
+运行 `./gradlew :project:common:test --tests "*DefaultCombatPackTest"`，可验证内置属性、配置校验、伤害公式和 API 注册。

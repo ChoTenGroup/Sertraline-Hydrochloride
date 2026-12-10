@@ -10,6 +10,25 @@ SertralineItemAPI provides lookup, construction, and registration through Abstra
 
 Registry writes and single-file loads run after configuration reload completes. Candidate event handlers write through the LoadContext supplied on the event.
 
+### Item data
+
+Item data readers live on SertralineItemAPI:
+
+- `getVal(item: AbstractSItem?, valId: String): Any?` — read a val (`sertraline:vals`)
+- `getValItemStack(itemStack: ItemStack, valId: String, player: Player? = null): Any?` — resolve the stack, then read a val
+- `getVar(itemStack: ItemStack, varId: String): Any?` — read a persisted var (`sertraline_data`)
+- `getTag(item: AbstractSItem?): List<String>` — all tags (`sertraline:tags`), normalized to a list
+- `getTagItemStack(itemStack: ItemStack, player: Player? = null): List<String>`
+- `hasTag(item: AbstractSItem?, tag: String): Boolean` — case-insensitive tag check
+- `hasTagItemStack(itemStack: ItemStack, tag: String, player: Player? = null): Boolean`
+- `getTag(sItemID: String): List<String>` — tags by item ID
+- `getVal(sItemID: String, valId: String): Any?` — val by item ID
+- `getVarSource(sItemID: String): Map<String, Any?>` — source vars (`sertraline:vars`) by item ID; `getVarSource(sItemID, varId)` reads one key
+
+The ID-based overloads need no `AbstractSItem` or `Player`; they resolve the ID through `getItem` and return empty values for an unknown ID. Persisted vars still require a stack, so `getVarSource` returns the declaration from the item definition.
+
+Tags may be declared as a list (`tags: [material, food]`), a single string (`tags: material`) or a comma-separated string (`tags: material, food`); every form is normalized to a list on load. `Sertraline.api().getVal` / `getValItemStack` / `getVar` delegate directly to the methods above, so both entry points return the same values.
+
 ---
 
 ## Enums
@@ -79,15 +98,13 @@ Get an item's Sertraline ID; returns `null` for non-Sertraline items.
 
 ### getVal
 
-Deprecated compatibility method. Use AbstractSItem.getDeepData("sertraline:vals").
+Read a val value from a Sertraline item object (`sertraline:vals`); returns `null` if the key does not exist. Delegates to SertralineItemAPI.getVal.
 
-Read a val value from a Sertraline item object (`sertraline:vals`); returns `null` if the key does not exist.
-
-`getVal(sItem: ModernSItem, valId: String): Any?`
+`getVal(sItem: ModernSItem?, valId: String): Any?`
 
 ### getVar
 
-Read a persisted var value from an item's NBT (`sertraline_data`); returns `null` if the key does not exist.
+Read a persisted var value from an item's NBT (`sertraline_data`); returns `null` if the key does not exist. Delegates to SertralineItemAPI.getVar.
 
 `getVar(itemStack: ItemStack, varId: String): Any?`
 
@@ -97,17 +114,17 @@ Check whether an item is a Sertraline item (has a Sertraline ID).
 
 `isValidItem(itemStack: ItemStack): Boolean`
 
-### isRegisteredItem
+### isRegisteredItemStack
 
-Check whether an item is registered in `itemMap`.
+Check whether the stack's Sertraline ID is registered in `itemMap`.
 
-`isRegisteredItem(itemStack: ItemStack): Boolean`
+`isRegisteredItemStack(itemStack: ItemStack): Boolean`
 
-### isRegisteredItem
+### isRegisteredItemById
 
-Check whether the given ID is registered in `itemMap`.
+Check whether the given ID is registered in `itemMap`. Both original `isRegisteredItem` signatures remain available.
 
-`isRegisteredItem(id: String): Boolean`
+`isRegisteredItemById(id: String): Boolean`
 
 ---
 
@@ -251,17 +268,19 @@ Get all private items of the given UUID and sub-type.
 
 `getAllPrivateItems(uuid: String, sub: SubManagerType): Map<String, ModernSItem>`
 
-### updateSItem (private items)
+### updateSItemS
 
-Deprecated compatibility method. Use the private manager for private items.
+Update a private item for the given UUID and explicit ID. The persistent manager writes the update to the database. Returns the previous item, or `null` when inserting a new entry.
 
-Update a private item for the given UUID. Persistent updates are also written to the database; returns the previous item, or `null` when the ID was not registered.
+`updateSItemS(uuid: String, id: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
 
-`updateSItem(uuid: String, id: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
+### updateSItemM
 
-The item's `ModernSItem.key` can also be used as the ID:
+Update a private item for the given UUID using `ModernSItem.key` as its ID. Persistence and return values follow `updateSItemS`.
 
-`updateSItem(uuid: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
+`updateSItemM(uuid: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
+
+Kotlin callers can omit `sub`. Java and JS callers must pass a `SubManagerType` explicitly.
 
 ### registerItem
 
@@ -271,17 +290,21 @@ Register an item directly into `itemMap` (public-persistent).
 
 `registerItem(id: String, item: ModernSItem): Unit`
 
+### updatePublicSItemS
+
+Write an item to the public registry in `itemMap` using an explicit ID. Returns the previous Sertraline item, or `null` if the ID had no entry or held an item from another source.
+
+`updatePublicSItemS(id: String, item: ModernSItem): ModernSItem?`
+
+### updatePublicSItemM
+
+Write a public registry entry using `ModernSItem.key` as its ID. Return values follow `updatePublicSItemS`.
+
+`updatePublicSItemM(item: ModernSItem): ModernSItem?`
+
 ### updateSItem
 
-Deprecated compatibility method. Use SertralineItemAPI.update.
-
-Update a public item directly in `itemMap`. Returns the replaced item, or `null` when the ID was not previously registered.
-
-`updateSItem(id: String, item: ModernSItem): ModernSItem?`
-
-The item's `ModernSItem.key` can also be used as the ID:
-
-`updateSItem(item: ModernSItem): ModernSItem?`
+All four original `updateSItem` signatures remain available as deprecated compatibility methods. The two-argument call `updateSItem(string, item)` writes to the public registry. Use `updateSItemM` to update a private item by its key.
 
 ### unregisterItem
 

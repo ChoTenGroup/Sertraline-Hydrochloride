@@ -10,6 +10,25 @@ SertralineItemAPI 通过 AbstractSItem 提供查询、构建和注册操作。�
 
 物品注册和单文件加载需要在配置重载结束后调用。候选期的事件处理器应向事件提供的 LoadContext 写入。
 
+### 物品数据
+
+物品数据读取方法位于 SertralineItemAPI：
+
+- `getVal(item: AbstractSItem?, valId: String): Any?` — 读取 val（`sertraline:vals`）
+- `getValItemStack(itemStack: ItemStack, valId: String, player: Player? = null): Any?` — 先解析物品，再读取 val
+- `getVar(itemStack: ItemStack, varId: String): Any?` — 读取持久化的 var（`sertraline_data`）
+- `getTag(item: AbstractSItem?): List<String>` — 获取全部标签（`sertraline:tags`），统一为列表
+- `getTagItemStack(itemStack: ItemStack, player: Player? = null): List<String>`
+- `hasTag(item: AbstractSItem?, tag: String): Boolean` — 标签判断，忽略大小写
+- `hasTagItemStack(itemStack: ItemStack, tag: String, player: Player? = null): Boolean`
+- `getTag(sItemID: String): List<String>` — 按物品 ID 获取标签
+- `getVal(sItemID: String, valId: String): Any?` — 按物品 ID 获取 val
+- `getVarSource(sItemID: String): Map<String, Any?>` — 按物品 ID 获取源 var（`sertraline:vars`）；`getVarSource(sItemID, varId)` 读取单个键
+
+按 ID 的重载不需要 `AbstractSItem` 或 `Player`，内部通过 `getItem` 解析 ID，未知 ID 返回空值。持久化 var 仍需要物品实例，因此 `getVarSource` 返回的是物品定义中声明的源数据。
+
+标签可写为列表（`tags: [material, food]`）、单个字符串（`tags: material`）或逗号分隔字符串（`tags: material, food`），加载时都会统一转为列表。`Sertraline.api().getVal` / `getValItemStack` / `getVar` 直接委托给上述方法，两个入口返回结果一致。
+
 ---
 
 ## 枚举
@@ -79,15 +98,13 @@ SertralineItemAPI 通过 AbstractSItem 提供查询、构建和注册操作。�
 
 ### getVal
 
-已弃用的兼容方法。推荐使用 AbstractSItem.getDeepData("sertraline:vals").
+从 Sertraline 物品对象读取 val 数据（`sertraline:vals`），键不存在返回 `null`。委托给 SertralineItemAPI.getVal。
 
-从 Sertraline 物品对象读取 val 数据（`sertraline:vals`），键不存在返回 `null`。
-
-`getVal(sItem: ModernSItem, valId: String): Any?`
+`getVal(sItem: ModernSItem?, valId: String): Any?`
 
 ### getVar
 
-从物品 NBT 中读取持久化的 var 数据（`sertraline_data`），键不存在返回 `null`。
+从物品 NBT 中读取持久化的 var 数据（`sertraline_data`），键不存在返回 `null`。委托给 SertralineItemAPI.getVar。
 
 `getVar(itemStack: ItemStack, varId: String): Any?`
 
@@ -97,17 +114,17 @@ SertralineItemAPI 通过 AbstractSItem 提供查询、构建和注册操作。�
 
 `isValidItem(itemStack: ItemStack): Boolean`
 
-### isRegisteredItem
+### isRegisteredItemStack
 
-判断物品是否已在 `itemMap` 中注册。
+使用物品上的 Sertraline ID 查询该物品是否已在 `itemMap` 中注册。
 
-`isRegisteredItem(itemStack: ItemStack): Boolean`
+`isRegisteredItemStack(itemStack: ItemStack): Boolean`
 
-### isRegisteredItem
+### isRegisteredItemById
 
-判断指定 ID 是否已在 `itemMap` 中注册。
+判断指定 ID 是否已在 `itemMap` 中注册。原有的两个 `isRegisteredItem` 签名仍可使用。
 
-`isRegisteredItem(id: String): Boolean`
+`isRegisteredItemById(id: String): Boolean`
 
 ---
 
@@ -251,17 +268,19 @@ SertralineItemAPI 通过 AbstractSItem 提供查询、构建和注册操作。�
 
 `getAllPrivateItems(uuid: String, sub: SubManagerType): Map<String, ModernSItem>`
 
-### updateSItem（私有物品）
+### updateSItemS
 
-已弃用的兼容方法。使用私有物品管理器更新。
+按显式 ID 更新指定 UUID 的私人物品。持久管理器会同步写入数据库。返回被替换的物品，新增时返回 `null`。
 
-更新指定 UUID 的私人物品。持久管理器会同步更新数据库；返回旧物品，不存在时返回 `null`。
+`updateSItemS(uuid: String, id: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
 
-`updateSItem(uuid: String, id: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
+### updateSItemM
 
-也可以直接使用 `ModernSItem.key` 作为 ID：
+使用 `ModernSItem.key` 作为 ID，更新指定 UUID 的私人物品。持久化和返回值与 `updateSItemS` 相同。
 
-`updateSItem(uuid: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
+`updateSItemM(uuid: String, item: ModernSItem, sub: SubManagerType = SubManagerType.PERSISTENT): ModernSItem?`
+
+Kotlin 调用可以省略 `sub`。Java 和 JS 调用需要显式传入 `SubManagerType`。
 
 ### registerItem
 
@@ -271,17 +290,21 @@ SertralineItemAPI 通过 AbstractSItem 提供查询、构建和注册操作。�
 
 `registerItem(id: String, item: ModernSItem): Unit`
 
+### updatePublicSItemS
+
+按显式 ID 写入 `itemMap` 的公共注册表。返回被替换的 Sertraline 物品。该 ID 没有旧条目或旧条目来自其他来源时，返回 `null`。
+
+`updatePublicSItemS(id: String, item: ModernSItem): ModernSItem?`
+
+### updatePublicSItemM
+
+使用 `ModernSItem.key` 作为 ID 写入公共注册表，返回值与 `updatePublicSItemS` 相同。
+
+`updatePublicSItemM(item: ModernSItem): ModernSItem?`
+
 ### updateSItem
 
-已弃用的兼容方法。推荐使用 SertralineItemAPI.update.
-
-直接更新 `itemMap` 中的公共物品。返回被替换的旧物品；如果原 ID 不存在则返回 `null`。
-
-`updateSItem(id: String, item: ModernSItem): ModernSItem?`
-
-也可以直接使用 `ModernSItem.key` 作为 ID：
-
-`updateSItem(item: ModernSItem): ModernSItem?`
+原有的四个 `updateSItem` 签名仍保留为已弃用的兼容入口。两参数调用 `updateSItem(string, item)` 会更新公共注册表。按物品键更新私人物品时，请调用 `updateSItemM`。
 
 ### unregisterItem
 

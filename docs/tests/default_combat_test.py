@@ -1,4 +1,4 @@
-"""Validate the shipped YAML and execute its actual scripts against Bukkit mocks.
+"""Verify the archived combat scripts and the bundled equipment against their default stats.
 
 Run: python docs/tests/default_combat_test.py (requires PyYAML and Node.js).
 """
@@ -35,11 +35,22 @@ def read(relative):
     return yaml.load((RES / relative).read_text(encoding='utf-8'), Loader=UniqueLoader)
 
 
-definitions = read('attributes/default.yml')['attributes']
+def read_archive(relative):
+    lines = (RES / relative).read_text(encoding='utf-8').splitlines()
+    assert all(not line or line.startswith('#') for line in lines), relative
+    return yaml.load('\n'.join(line[2:] if line.startswith('# ') else '' for line in lines[3:]),
+                     Loader=UniqueLoader)
+
+
+definitions = read_archive('attributes/default-legacy.yml')['attributes']
 combat = {k: v for k, v in definitions.items() if k.startswith('sertraline:')}
 assert len(combat) == 11
-for definition in combat.values():
+live_defaults = read('settings/default-combat.yml')['attributes']
+for key, definition in combat.items():
     assert definition['constraint']['min'] <= definition['base'] <= definition['constraint']['max']
+    assert live_defaults[key.removeprefix('sertraline:')] == {
+        'base': definition['base'], **definition['constraint']
+    }
 
 items = {}
 modifier_ids = set()
@@ -55,7 +66,7 @@ for filename in ['default_combat_weapons.yml', 'default_combat_armor.yml']:
             assert modifier['slot'] in {'mainhand', 'offhand', 'head', 'chest', 'legs', 'feet'}
 assert len(items) == 12
 
-listeners = read('global-listeners/default-combat.yml')
+listeners = read_archive('global-listeners/default-combat-legacy.yml')
 for listener in listeners.values():
     assert listener['async'] is False
     assert listener['accept-cancelled'] is False
@@ -70,7 +81,7 @@ payload = {
 }
 subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],
                input=json.dumps(payload), text=True, check=True)
-print('PASS YAML: 11 definitions, 12 items, unique modifiers, synchronous listeners')
+print('PASS YAML: 11 combat settings, 12 items, unique modifiers, archived listeners')
 
 if '--runtime' in sys.argv:
     # Supply the project's GraalJS + Bukkit/Paper API + Guava dependencies.

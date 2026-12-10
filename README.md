@@ -98,7 +98,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.zzzyyylllty.sertraline:Sertraline:3.13.2.2")
+    implementation("io.github.zzzyyylllty.sertraline:Sertraline:3.13.3.3")
 }
 ```
 
@@ -108,7 +108,7 @@ For Maven, add this dependency under `<dependencies>` in `pom.xml`.
 <dependency>
     <groupId>io.github.zzzyyylllty.sertraline</groupId>
     <artifactId>Sertraline</artifactId>
-    <version>3.13.2.2</version>
+    <version>3.13.3.3</version>
 </dependency>
 ```
 

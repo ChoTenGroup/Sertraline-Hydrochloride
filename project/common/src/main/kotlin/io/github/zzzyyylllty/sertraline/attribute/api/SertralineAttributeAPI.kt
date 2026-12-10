@@ -14,12 +14,25 @@ class SertralineAttributeAPI private constructor() {
         @JvmStatic fun isRegistered(id: String): Boolean = AttributeRegistry.isRegistered(id)
         @JvmStatic fun getType(id: String): AttributeType? = AttributeRegistry.get(id)
         @JvmStatic fun getRegistered(): List<AttributeType> = AttributeRegistry.all()
+        @JvmStatic fun isBuiltin(id: String): Boolean = AttributeRegistry.isBuiltin(id)
         @JvmStatic fun register(type: AttributeType): Boolean = AttributeRegistry.register(type)
+
+        /** Registers a constant-base attribute. The ID should use the caller's own namespace. */
+        @JvmStatic @JvmOverloads
+        fun registerAttribute(id: String, name: String, base: Double = 0.0,
+                              min: Double? = null, max: Double? = null): Boolean =
+            register(AttributeType(id, name, defaultValue = base, minValue = min, maxValue = max))
+
+        /** Publishes the definitions together, including derived attributes that refer to others in this batch. */
+        @JvmStatic fun registerAttributes(types: Collection<AttributeType>): Boolean = AttributeRegistry.registerAll(types)
+
         @JvmStatic fun registerDefinition(id: String, definition: Map<String, Any?>): Boolean =
             register(AttributeDefinitionParser.parse(id, definition))
         @JvmStatic fun unregister(id: String): Boolean = AttributeRegistry.unregister(id)
         @JvmStatic fun registerOperation(id: String, expression: String): Boolean =
-            AttributeRegistry.registerOperation(id, AttributeExpression(expression))
+            registerOperation(id, AttributeExpression(expression))
+        @JvmStatic fun registerOperation(id: String, expression: AttributeExpression): Boolean =
+            AttributeRegistry.registerOperation(id, expression)
         @JvmStatic fun unregisterOperation(id: String): Boolean = AttributeRegistry.unregisterOperation(id)
 
         /** Legacy units. */

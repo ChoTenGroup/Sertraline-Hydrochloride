@@ -17,6 +17,9 @@ sertraline:tier:
 sertraline:vals:
   - sertraline:val
   - sertraline:vals
+sertraline:tags:
+  - sertraline:tag
+  - sertraline:tags
 sertraline:vars:
   - sertraline:var
   - sertraline:vars

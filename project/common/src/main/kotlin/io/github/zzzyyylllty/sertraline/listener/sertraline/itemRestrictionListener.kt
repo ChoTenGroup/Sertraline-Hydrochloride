@@ -8,9 +8,16 @@ import io.github.zzzyyylllty.sertraline.util.minimessage.toComponent
 import org.bukkit.Keyed
 import org.bukkit.Material
 import org.bukkit.entity.Player
+import org.bukkit.event.enchantment.EnchantItemEvent
+import org.bukkit.event.enchantment.PrepareItemEnchantEvent
+import org.bukkit.event.inventory.BrewEvent
 import org.bukkit.event.inventory.CraftItemEvent
 import org.bukkit.event.inventory.FurnaceSmeltEvent
+import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryType
+import org.bukkit.event.inventory.PrepareAnvilEvent
 import org.bukkit.event.inventory.PrepareItemCraftEvent
+import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import taboolib.common.platform.event.EventPriority
 import taboolib.common.platform.event.SubscribeEvent
@@ -135,6 +142,60 @@ fun onFurnaceSmelt(event: FurnaceSmeltEvent) {
         devLog("Blocked furnace smelting for ${event.source.type}")
         event.isCancelled = true
     }
+}
+
+@SubscribeEvent(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+fun onCommonPrepareEnchant(event: PrepareItemEnchantEvent) {
+    if (checkItemForBlock(event.item, "disable-enchanting", isVanilla = true)) {
+        event.isCancelled = true
+        sendBlockMessage(event.enchanter, "enchanting-blocked")
+    }
+}
+
+@SubscribeEvent(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+fun onCommonEnchant(event: EnchantItemEvent) {
+    if (checkItemForBlock(event.item, "disable-enchanting", isVanilla = true)) {
+        event.isCancelled = true
+        sendBlockMessage(event.enchanter, "enchanting-blocked")
+    }
+}
+
+private fun hasRestrictedAnvilInput(inventory: Inventory): Boolean =
+    checkItemForBlock(inventory.getItem(0), "disable-anvil", isVanilla = true) ||
+        checkItemForBlock(inventory.getItem(1), "disable-anvil", isVanilla = true)
+
+@SubscribeEvent(priority = EventPriority.HIGHEST)
+fun onCommonPrepareAnvil(event: PrepareAnvilEvent) {
+    if (hasRestrictedAnvilInput(event.inventory)) {
+        event.result = null
+    }
+}
+
+@SubscribeEvent(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+fun onCommonBrew(event: BrewEvent) {
+    val inventory = event.contents
+    val key = "disable-brewing"
+    if (checkItemForBlock(inventory.ingredient, key, isVanilla = true) ||
+        (0..2).any { checkItemForBlock(inventory.getItem(it), key, isVanilla = true) }
+    ) {
+        event.isCancelled = true
+    }
+}
+
+@SubscribeEvent(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+fun onCommonTakeRestrictedResult(event: InventoryClickEvent) {
+    val inventory = event.view.topInventory
+    val message = when {
+        inventory.type == InventoryType.ANVIL && event.rawSlot == 2 && hasRestrictedAnvilInput(inventory) ->
+            "anvil-blocked"
+        // Use the type name so the shared listener still loads on servers predating the stonecutter.
+        inventory.type.name == "STONECUTTER" && event.rawSlot == 1 &&
+            checkItemForBlock(inventory.getItem(0), "disable-stonecutting", isVanilla = true) ->
+            "stonecutting-blocked"
+        else -> return
+    }
+    event.isCancelled = true
+    (event.whoClicked as? Player)?.let { sendBlockMessage(it, message) }
 }
 
 // villager trading / smithing table restrictions live in itemTradeRestriction.kt / itemSmithingRestriction.kt

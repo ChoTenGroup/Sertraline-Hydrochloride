@@ -8,10 +8,13 @@ import io.github.zzzyyylllty.sertraline.data.ExternalPluginSItem
 import io.github.zzzyyylllty.sertraline.data.MinecraftSItem
 import io.github.zzzyyylllty.sertraline.data.ModernSItem
 import io.github.zzzyyylllty.sertraline.data.SItemFactory
+import io.github.zzzyyylllty.sertraline.data.normalizeItemTags
 import io.github.zzzyyylllty.sertraline.item.itemSerializer
 import io.github.zzzyyylllty.sertraline.logger.warningS
+import io.github.zzzyyylllty.sertraline.util.ItemTagUtil.parseMapNBT
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import taboolib.module.nms.getItemTag
 
 /**
  * Item API for [AbstractSItem].
@@ -105,6 +108,104 @@ public object SertralineItemAPI {
      * A bare ID resolves to a Sertraline item; `minecraft::x` / `provider::x` resolve to their respective sources.
      */
     public fun parse(reference: String): AbstractSItem? = SItemFactory.parse(reference)
+
+    // ==================== Item Data ====================
+
+    /**
+     * Reads a val from a Sertraline item object (`sertraline:vals`).
+     *
+     * @return the val value, or null when the item is not a Sertraline item or the key is absent
+     */
+    public fun getVal(item: AbstractSItem?, valId: String): Any? {
+        return (item?.getDeepData("sertraline:vals") as? Map<*, *>)?.get(valId)
+    }
+
+    /**
+     * Reads a val from a Sertraline stack.
+     *
+     * Resolves the underlying item through [itemSerializer] first (full serialization and tag
+     * processing), so template/dynamic vals are evaluated against the current stack.
+     *
+     * @param player player context for dynamic/template resolution; required only when the item
+     *   contains placeholders or dynamics
+     * @return the val value, or null when the stack is not a Sertraline item or the key is absent
+     */
+    public fun getValItemStack(itemStack: ItemStack, valId: String, player: Player? = null): Any? {
+        val sItem = itemSerializer(itemStack, player) ?: return null
+        return getVal(sItem, valId)
+    }
+
+    /**
+     * Reads a persisted var from a Sertraline stack (`sertraline_data` in NBT).
+     *
+     * @return the var value, or null when the key is absent
+     */
+    public fun getVar(itemStack: ItemStack, varId: String): Any? {
+        return itemStack.getItemTag(true)["sertraline_data"]?.parseMapNBT()?.get(varId)
+    }
+
+    /**
+     * Returns all tags declared by a Sertraline item (`sertraline:tags`), normalized to a list.
+     *
+     * Configs may declare tags as a list, a single string, or a comma-separated string; all of
+     * them are returned as a list here. Items without tags, and non-Sertraline items, return an
+     * empty list.
+     */
+    public fun getTag(item: AbstractSItem?): List<String> {
+        return normalizeItemTags(item?.getDeepData("sertraline:tags"))
+    }
+
+    /** Reads tags from a Sertraline stack via [getItemFromStack]. */
+    public fun getTagItemStack(itemStack: ItemStack, player: Player? = null): List<String> {
+        return getTag(getItemFromStack(itemStack, player))
+    }
+
+    /**
+     * Checks whether a Sertraline item declares [tag] in its `sertraline:tags` list.
+     *
+     * The comparison ignores case, so `Food` and `food` match. Returns false for a blank tag or
+     * an item without tags.
+     */
+    public fun hasTag(item: AbstractSItem?, tag: String): Boolean {
+        if (tag.isBlank()) return false
+        return getTag(item).any { it.equals(tag, ignoreCase = true) }
+    }
+
+    /** Checks whether a stack's Sertraline item declares [tag]. */
+    public fun hasTagItemStack(itemStack: ItemStack, tag: String, player: Player? = null): Boolean {
+        return hasTag(getItemFromStack(itemStack, player), tag)
+    }
+
+    // ==================== ID-based lookups ====================
+
+    /**
+     * Returns all tags of the item registered under [sItemID] (`sertraline:tags`).
+     *
+     * Accepts the same references as [getItem]; returns an empty list for an unknown ID.
+     */
+    public fun getTag(sItemID: String): List<String> = getTag(getItem(sItemID))
+
+    /**
+     * Reads a val from the item registered under [sItemID] (`sertraline:vals`).
+     *
+     * Accepts the same references as [getItem]; returns null for an unknown ID or an absent key.
+     */
+    public fun getVal(sItemID: String, valId: String): Any? = getVal(getItem(sItemID), valId)
+
+    /**
+     * Returns the source vars declared by the item registered under [sItemID] (`sertraline:vars`).
+     *
+     * Persisted vars live in the NBT of built stacks, so an item ID alone only exposes the
+     * declaration from the item definition. The returned map is a snapshot; an unknown ID or an
+     * item without vars yields an empty map.
+     */
+    public fun getVarSource(sItemID: String): Map<String, Any?> {
+        val vars = getItem(sItemID)?.getDeepData("sertraline:vars") as? Map<*, *> ?: return emptyMap()
+        return vars.entries.associate { it.key.toString() to it.value }
+    }
+
+    /** Reads a single source var declared by the item registered under [sItemID]. */
+    public fun getVarSource(sItemID: String, varId: String): Any? = getVarSource(sItemID)[varId]
 
     /** Builds an item, returning AIR if construction fails. */
     public fun build(item: AbstractSItem, player: Player?): ItemStack = item.buildItem(player)

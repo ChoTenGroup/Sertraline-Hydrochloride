@@ -1,11 +1,13 @@
 package io.github.zzzyyylllty.sertraline.listener.global
 
+import io.github.zzzyyylllty.sertraline.attribute.DefaultCombatPack
 import io.github.zzzyyylllty.sertraline.data.defaultData
 import io.github.zzzyyylllty.sertraline.debugMode.devLog
 import io.github.zzzyyylllty.sertraline.debugMode.devLogBypassCheck
 import io.github.zzzyyylllty.sertraline.function.kether.evalKetherBoolean
 import io.github.zzzyyylllty.sertraline.logger.infoS
 import io.github.zzzyyylllty.sertraline.logger.severeS
+import io.github.zzzyyylllty.sertraline.logger.warningL
 import io.github.zzzyyylllty.sertraline.logger.warningS
 import io.github.zzzyyylllty.sertraline.util.ClassAliases
 import io.github.zzzyyylllty.sertraline.util.EventPlayerResolver
@@ -17,12 +19,14 @@ import org.bukkit.event.Event
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
+import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.plugin.EventExecutor
 import taboolib.common.platform.function.getDataFolder
 import taboolib.common.platform.function.releaseResourceFolder
 import taboolib.common.platform.function.submitAsync
 import taboolib.library.configuration.ConfigurationSection
 import taboolib.module.configuration.Configuration
+import taboolib.module.configuration.Type
 import taboolib.platform.BukkitPlugin
 import java.io.File
 import com.github.benmanes.caffeine.cache.Caffeine
@@ -62,6 +66,13 @@ import java.util.concurrent.TimeUnit
  */
 object GlobalListenerManager {
 
+    private val bundledOffhandScript: String? by lazy {
+        javaClass.getResourceAsStream("/global-listeners/offhand-meta-toggle.yml")?.bufferedReader()?.use { reader ->
+            Configuration.empty(Type.YAML).apply { loadFromString(reader.readText()) }
+                .getString("offhand_meta_toggle.eval.graaljs")?.trim()
+        }
+    }
+
     data class GlobalListener(
         val name: String,
         val eventClass: Class<out Event>,
@@ -81,7 +92,7 @@ object GlobalListenerManager {
     private val registrations = mutableListOf<GlobalListener>()
 
     /**
-     * throttle key -> last release timestamp (ms); Caffeine-backed with 1-hour expiry to prevent unbounded growth.
+     * Throttle key -> last release time from the monotonic clock. Entries expire after one hour.
      * Typed as ConcurrentMap (not Caffeine's Cache): this object's <clinit> allocates the lazy lambda, and loading
      * that lambda class makes the verifier resolve its return type — a Caffeine-typed property would therefore
      * throw NoClassDefFoundError at LifeCycle.CONST, before Caffeine is injected at LifeCycle.INIT.
@@ -117,33 +128,52 @@ object GlobalListenerManager {
         // ---- Prepare: parse everything; a failure does not affect existing registrations. ----
         val plugin = BukkitPlugin.getInstance()
         val parsed = mutableListOf<GlobalListener>()
+        var parseFailed = false
         dir.walk()
             .filter { it.isFile && it.extension in setOf("yml", "yaml") }
             .forEach { file ->
                 try {
                     val config = Configuration.loadFromFile(file)
-                    for (key in config.getKeys(false)) {
+                    val keys = config.getKeys(false)
+                    val retired = keys.filter(DefaultCombatPack::isLegacyListener)
+                    if (retired.isNotEmpty() && file != File(dir, DefaultCombatPack.LEGACY_LISTENERS)) {
+                        warningL("Attribute_Legacy_Combat_Listeners", file.relativeTo(dir).path, retired.joinToString())
+                    }
+                    for (key in keys) {
+                        if (key in retired) continue
                         val section = config.getConfigurationSection(key) ?: continue
                         try {
                             parsed += parseListener(key, section, file.name)
                         } catch (ex: Exception) {
+                            parseFailed = true
                             severeS("Failed to parse global listener \"$key\" (${file.name}): ${ex.message}")
                         }
                     }
                 } catch (e: Exception) {
+                    parseFailed = true
                     severeS("Failed to load global listener file: ${file.name} - ${e.message}")
                 }
             }
+
+        if (parseFailed && registrations.isNotEmpty()) {
+            warningS("Kept ${registrations.size} active global listener(s) because a listener configuration failed to load.")
+            return
+        }
 
         // ---- Commit: unregister old and register new (main thread; unregister dummyListener as a whole). ----
         unregisterAll()
         for (listener in parsed) {
             try {
+                val offhandOnly = isBundledOffhandListener(listener)
                 plugin.server.pluginManager.registerEvent(
                     listener.eventClass,
                     dummyListener,
                     listener.priority,
-                    EventExecutor { _, event -> onEvent(listener, event) },
+                    EventExecutor { _, event ->
+                        if (!offhandOnly || event is InventoryClickEvent && event.click.name == "SWAP_OFFHAND") {
+                            onEvent(listener, event)
+                        }
+                    },
                     plugin,
                     listener.ignoreCancelled
                 )
@@ -155,6 +185,14 @@ object GlobalListenerManager {
         }
         infoS("Loaded ${registrations.size} global listener(s) from ${dir.absolutePath}")
         devLog("Global listeners: ${registrations.map { it.name }}")
+    }
+
+    private fun isBundledOffhandListener(listener: GlobalListener): Boolean {
+        // Conditions and throttles may have effects even when the script body would do nothing.
+        if (listener.name != "offhand_meta_toggle" || listener.eventClass != InventoryClickEvent::class.java ||
+            listener.condition != null || listener.throttle > 0 || listener.async) return false
+        val script = bundledOffhandScript ?: return false
+        return listener.scripts.singleOrNull() == (ScriptType.GRAALJS to script)
     }
 
     /** Unregisters all global listeners */
@@ -261,12 +299,17 @@ object GlobalListenerManager {
      */
     private fun throttleAcquire(listener: GlobalListener, player: Player?): Boolean {
         val key = if (player != null) "${listener.source}:${listener.name}:${player.uniqueId}" else "${listener.source}:${listener.name}"
-        val now = System.currentTimeMillis()
-        val result = lastFire.compute(key) { _, last ->
-            val lastTime = last ?: 0L
-            if (now - lastTime < listener.throttle) lastTime else now
+        val now = System.nanoTime()
+        val interval = TimeUnit.MILLISECONDS.toNanos(listener.throttle)
+        var acquired = false
+        lastFire.compute(key) { _, last ->
+            if (last != null && now - last < interval) last
+            else {
+                acquired = true
+                now
+            }
         }
-        return result == now
+        return acquired
     }
 
     private fun runScripts(listener: GlobalListener, vars: Map<String, Any?>) {

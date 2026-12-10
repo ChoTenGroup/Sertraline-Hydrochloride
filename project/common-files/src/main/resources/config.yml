@@ -308,6 +308,15 @@ messages:
     # 与村民交易被阻止时显示
     # Shown when trading with villagers is blocked
     village-trade-blocked: "<red>This item cannot be traded!</red>"
+    # 附魔台操作被阻止时显示
+    # Shown when enchanting is blocked
+    enchanting-blocked: "<red>This item cannot be enchanted!</red>"
+    # 尝试取出被限制的铁砧结果时显示
+    # Shown when taking an anvil result is blocked
+    anvil-blocked: "<red>This item cannot be used in an anvil!</red>"
+    # 尝试取出被限制的切石结果时显示
+    # Shown when taking a stonecutter result is blocked
+    stonecutting-blocked: "<red>This item cannot be used in a stonecutter!</red>"
 
 performance:
   # 内容不变的物品文件会复用解析结果，模板及物品处理器每次重跑。

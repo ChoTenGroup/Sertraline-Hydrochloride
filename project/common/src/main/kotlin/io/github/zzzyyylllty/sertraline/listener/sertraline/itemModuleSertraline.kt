@@ -1,6 +1,7 @@
 package io.github.zzzyyylllty.sertraline.listener.sertraline
 
 import io.github.zzzyyylllty.sertraline.config.ConfigUtil
+import io.github.zzzyyylllty.sertraline.data.normalizeItemTags
 import io.github.zzzyyylllty.sertraline.event.ItemLoadEvent
 import taboolib.common.platform.event.EventPriority
 import taboolib.common.platform.event.SubscribeEvent
@@ -18,6 +19,7 @@ fun itemModuleSertraline(e: ItemLoadEvent) {
         "$prefix:level",
         "$prefix:lore-format",
         "$prefix:vals",
+        "$prefix:tags",
         "$prefix:vars",
         "$prefix:dynamics",
         "$prefix:keep-context",
@@ -39,5 +41,9 @@ fun itemModuleSertraline(e: ItemLoadEvent) {
     // Forward the reload candidate context. Without it the lookup falls back to the live mapping table,
     // which is still EMPTY during the first load (mappings are only published after items are parsed),
     // so every feature warns "Mappings not found" and tier/type/level/actions/vars are silently dropped.
-    e.itemData.putAll(c.getFeatures(e.itemKey, e.arguments, features, e.itemData, e.context))
+    val loaded = c.getFeatures(e.itemKey, e.arguments, features, e.itemData, e.context).toMutableMap()
+    // `sertraline:tags` is a classification list, not display text: normalize every accepted
+    // config shape (list / single value / comma-separated string) to a list of tag names.
+    loaded["$prefix:tags"]?.let { loaded["$prefix:tags"] = normalizeItemTags(it) }
+    e.itemData.putAll(loaded)
 }

@@ -1,21 +1,21 @@
 # Default Combat Pack
 
-The default combat pack is included with Sertraline. It uses the existing `AttributeAPI` to calculate combat stats, and synchronous global listeners apply the damage rules.
+Sertraline registers the 11 combat attributes in code and applies their damage rules through synchronous Bukkit listeners.
 
-## Install and reload
+## Configuration and upgrades
 
-A fresh installation extracts the bundled files. On an existing server, copy the files below into the matching directories under `plugins/Sertraline/`. For the attributes file, merge the `sertraline:*` entries under `attributes` into your existing definitions. Keep each attribute ID unique.
+Edit [`settings/default-combat.yml`](../project/common-files/src/main/resources/settings/default-combat.yml) under `plugins/Sertraline/` and run `/sertraline reload`. Sertraline creates the file on first use.
 
-- [`attributes/default.yml`](../project/common-files/src/main/resources/attributes/default.yml)
-- [`global-listeners/default-combat.yml`](../project/common-files/src/main/resources/global-listeners/default-combat.yml)
-- [`workspace/default/default_combat_weapons.yml`](../project/common-files/src/main/resources/workspace/default/default_combat_weapons.yml)
-- [`workspace/default/default_combat_armor.yml`](../project/common-files/src/main/resources/workspace/default/default_combat_armor.yml)
+- `enabled` controls damage processing and new projectile snapshots. The attribute IDs stay registered so items and integrations can still use them. The main `attribute.enable` switch also controls the combat pack.
+- `defense-scale` controls how much defense is needed to halve the corresponding damage component. The default is 100.
+- `critical-chance-cap` and `critical-bonus-cap` cap the values consumed by the combat calculation. A chance of 1 is 100%, and a bonus of 0.5 adds 50% damage.
+- `attributes.<id>` sets a combat attribute's `base`, `min`, and `max`. Use the ID without the `sertraline:` prefix here.
 
-In `config.yml`, set `attribute.enable: true` and `script.graaljs.allow-java-type: true`. The listeners use GraalJS and need `Java.type` to look up Java, Bukkit, and plugin classes. Config synchronization adds the Java type setting with a default of `true` when it is missing. Changing the setting and reloading rebuilds the cached context the next time a script runs. Injected globals such as `Bukkit`, `AttributeAPI`, `bukkitPlugin`, and `scheduler` are available directly.
+An upgrade reports old `attributes/default.yml` and `global-listeners/default-combat.yml` files on reload. Move any custom definitions and listeners you want to keep into a different file, transfer tuned default combat values into `settings/default-combat.yml`, then delete the old files. A custom attribute or operation copied to a new file takes precedence during the transition. The bundled legacy copies are commented out.
 
-Run `/sertraline reload` and check the console for attribute or script errors. Use `/sertralineitem give combat_guard_sword` to try the Guard Sword, or substitute another ID from the table below.
+The listener IDs `default_combat_damage` and `default_combat_projectile_snapshot` are skipped across the global listeners directory to prevent double damage calculation. If you still use a customized version of either script, assign it a new listener ID and turn off the built-in rules.
 
-Setting `attribute.enable` to `false` disables both combat listeners, including processing for arrows with a stored snapshot. To disable only the pack's damage rules, move `default-combat.yml` out of the global listeners directory and reload. If another plugin handles damage, choose one set of rules to avoid applying damage modifiers twice.
+Choose a single combat pack if another plugin handles damage. To try the included gear, run `/sertralineitem give combat_guard_sword`.
 
 ## Attributes and damage calculation
 
@@ -52,6 +52,8 @@ When an arrow or trident is launched, the listener stores the shooter's six offe
 
 The listener updates the current event once. It skips cancelled events, events with zero base damage, and attacks fully blocked by a shield. When absorption alone reduces final damage to zero, the listener still adds any bonus damage and Bukkit recalculates absorption. Bonus damage is flat by default and uses the same amount at different melee or bow charge levels.
 
+Projectile snapshots use Bukkit entity persistent data on Minecraft 1.14 and later.
+
 ## Bundled equipment
 
 | Item ID | English name | Bonuses |
@@ -73,8 +75,6 @@ Weapons grant their bonuses in the main hand, armor in its matching slot, and th
 
 The equipment uses `minecraft:add_value` modifiers with stable IDs. The lore lists the bonuses contributed by the item. Critical damage bonuses add to the base 0.5, so the Assassin's Dagger gives a total critical hit multiplier of `1 + 0.5 + 0.75 = 2.25`.
 
-## Test the pack
+## Validation
 
-Run `python docs/tests/default_combat_test.py` from the repository root. This requires Python, PyYAML, and Node.js. The test reads the real YAML and runs its listener scripts against simulated Bukkit objects to check damage types, mixed damage, defense, critical hits, cancelled and zero-damage events, and projectile snapshots.
-
-For checks using GraalJS and the Bukkit API, set `COMBAT_TEST_CLASSPATH` to the GraalJS, Polyglot, Truffle, Bukkit or Paper API, Guava, and required Adventure JARs, joined with your system's classpath separator. With a JDK installed, run `python docs/tests/default_combat_test.py --runtime`. This checks class lookup, script initialization, damage method overloads, and writes to the projectile's PDC using the `DOUBLE` type. Verify actual damage, equipment attributes, and compatibility with other plugins on your target server.
+Run `./gradlew :project:common:test --tests "*DefaultCombatPackTest"` to verify built-in definitions, settings validation, damage calculation, and API registration.

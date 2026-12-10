@@ -22,6 +22,8 @@ sertraline:tier: TIER
 sertraline:type: TYPE
 sertraline:vals:
   _: ANY
+sertraline:tags:
+  (LIST): TAG
 sertraline:vars:
   _: ANY
 sertraline:dynamics:

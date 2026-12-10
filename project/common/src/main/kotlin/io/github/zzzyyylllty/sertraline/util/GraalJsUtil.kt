@@ -117,7 +117,7 @@ object GraalJsUtil {
     fun warmUpSource(source: Source) {
         val ctx = newGraalContext()
         try {
-            withPluginClassLoader { ctx.eval(source) }
+            withPluginClassLoader { ScopedRunner(ctx).eval(source.characters, source.name, emptyMap()) }
         } catch (_: Exception) {
             // expected: script may reference runtime-only variables, or Graal may
             // decide not to fully compile a one-shot eval; either case is benign
@@ -139,9 +139,11 @@ object GraalJsUtil {
         val ctx = newGraalContext()
         try {
             withPluginClassLoader {
+                // Scoped like real runs, so scripts sharing this Context cannot collide on top-level declarations.
+                val runner = ScopedRunner(ctx)
                 for ((_, source) in gjsScriptCache) {
                     try {
-                        ctx.eval(source)
+                        runner.eval(source.characters, source.name, emptyMap())
                     } catch (_: Exception) {
                         // expected per-source warm-up failure, continue with the next
                     }
@@ -213,7 +215,7 @@ object GraalJsUtil {
      */
     fun evalToJsString(script: String, vars: Map<String, Any?>): Any? {
         if (VersionHelper.isLegacy()) return evalNashorn(script, vars)
-        return withBindings(vars) { context -> context.eval(GJS_LANG_ID, script).toString() }
+        return evalScoped(script, "<eval>", vars).toString()
     }
 
     /**
@@ -237,24 +239,111 @@ object GraalJsUtil {
     }
 
     /** Graal context re-used per-thread, avoiding creating/destroying a Context on every eval (context creation is the main overhead) */
-    private data class CachedContext(val context: Context, val allowJavaType: Boolean)
+    private class CachedContext(val context: Context, val allowJavaType: Boolean) {
+        val runner: ScopedRunner by lazy { ScopedRunner(context) }
+    }
     private val contextHolder = ThreadLocal<CachedContext>()
+
     /**
-     * Restore bindings after nested calls.
+     * Runs scripts in a fresh scope inside a reused Context.
      *
-     * Wrapped in [withPluginClassLoader] because the cached Context is created on the calling thread: without the swap, a
-     * main-thread (event) eval would bind that thread's Context to the server class loader and lose `Java.type` access to
-     * plugin classes permanently. See [withPluginClassLoader].
+     * Evaluating every script at the top level of a shared Context made top-level let/const/class declarations
+     * collide on the second run ("Variable has already been declared"), leaked implicit globals and `var`s into later
+     * scripts, and left closures reading whatever globals the next script bound.
+     *
+     * Each script is wrapped as `with (__sertraline_scope) { <code> }`: a block, so let/const/class are per run, and
+     * an ordinary cached Source, so it is parsed once (a direct eval would re-parse on every run). The scope is a
+     * proxy over the run's variables that claims every name that was not already a global when the runner was built,
+     * so undeclared names and `var` initializers stay in the run. Closures keep the proxy, so they see their own run's
+     * variables. Sloppy-mode function declarations also land on globalThis (Annex B), but later scripts never see them
+     * because the proxy claims those names.
      */
-    internal fun <T> withBindings(vars: Map<String, Any?>, block: (Context) -> T): T = withPluginClassLoader {
+    private class ScopedRunner(private val context: Context) {
+        private val globals = context.getBindings(GJS_LANG_ID)
+        private val newScope: Value
+        private val proxyOf: Value
+
+        init {
+            val bootstrap = context.eval(
+                Source.newBuilder(
+                    GJS_LANG_ID,
+                    """
+                    (function () {
+                      Object.defineProperty(globalThis, '$SCOPE', { value: undefined, writable: true, configurable: false });
+                      const globals = new Set();
+                      for (let o = globalThis; o !== null; o = Object.getPrototypeOf(o)) {
+                        for (const name of Object.getOwnPropertyNames(o)) globals.add(name);
+                      }
+                      const handler = {
+                        has(target, key) {
+                          return typeof key === 'string' && (key in target || !globals.has(key));
+                        }
+                      };
+                      return [
+                        function () { return Object.create(null); },
+                        function (scope) { return new Proxy(scope, handler); }
+                      ];
+                    })()
+                    """.trimIndent(),
+                    "sertraline:bootstrap"
+                ).cached(true).buildLiteral()
+            )
+            newScope = bootstrap.getArrayElement(0)
+            proxyOf = bootstrap.getArrayElement(1)
+        }
+
+        fun eval(code: CharSequence, name: String, vars: Map<String, Any?>): Value {
+            val scope = newScope.execute()
+            for ((key, value) in vars) {
+                // Keep JS's own Math instead of java.lang.Math, as the previous global bindings did.
+                if (key == "Math" && value == Math::class.java) continue
+                scope.putMember(key, value)
+            }
+            // Restored afterwards, since a script can start another run on this thread (nested evals).
+            val previous = globals.getMember(SCOPE)
+            globals.putMember(SCOPE, proxyOf.execute(scope))
+            try {
+                return context.eval(wrap(code, name))
+            } finally {
+                globals.putMember(SCOPE, previous)
+            }
+        }
+
+        private companion object {
+            const val SCOPE = "__sertraline_scope"
+
+            /**
+             * Shares the script's first line, so error line numbers still match. Built per run, but Truffle caches the
+             * parse by content, so the same script is parsed once.
+             */
+            fun wrap(code: CharSequence, name: String): Source =
+                Source.newBuilder(GJS_LANG_ID, "with ($SCOPE) { $code\n}", name).cached(true).build()
+        }
+    }
+
+    /**
+     * The calling thread's Context, recreated when the Java.type setting changes.
+     *
+     * Wrapped in [withPluginClassLoader] by callers because the cached Context is created on the calling thread:
+     * without the swap, a main-thread (event) eval would bind that thread's Context to the server class loader and lose
+     * `Java.type` access to plugin classes permanently. See [withPluginClassLoader].
+     */
+    private fun cachedContext(): CachedContext {
         val allowJavaType = javaTypeAllowed()
         val cached = contextHolder.get()
-        val context = if (cached != null && cached.allowJavaType == allowJavaType) cached.context else {
-            // Java.type caches resolved classes in a Context. Recreate it when the
-            // setting changes so reload can also revoke previously resolved classes.
-            cached?.context?.close()
-            newGraalContext(allowJavaType).also { contextHolder.set(CachedContext(it, allowJavaType)) }
-        }
+        if (cached != null && cached.allowJavaType == allowJavaType) return cached
+        // Java.type caches resolved classes in a Context. Recreate it when the
+        // setting changes so reload can also revoke previously resolved classes.
+        cached?.context?.close()
+        return CachedContext(newGraalContext(allowJavaType), allowJavaType).also { contextHolder.set(it) }
+    }
+
+    /**
+     * Binds [vars] as globals of the thread's cached Context while [block] runs, restoring them afterwards (nested calls
+     * included). Script execution goes through [ScopedRunner] instead; this is for code that drives the Context itself.
+     */
+    internal fun <T> withBindings(vars: Map<String, Any?>, block: (Context) -> T): T = withPluginClassLoader {
+        val context = cachedContext().context
         val bindings = context.getBindings(GJS_LANG_ID)
         val previous = linkedMapOf<String, Value?>()
         try {
@@ -271,11 +360,16 @@ object GraalJsUtil {
         }
     }
 
+    /** Runs a script in its own scope inside the thread's cached Context. */
+    internal fun evalScoped(code: CharSequence, name: String, vars: Map<String, Any?>): Value = withPluginClassLoader {
+        cachedContext().runner.eval(code, name, vars)
+    }
+
     private fun executeScriptString(script: String, vars: Map<String, Any?>): Any? =
-        withBindings(vars) { it.eval(GJS_LANG_ID, script).`as`(Any::class.java) }
+        evalScoped(script, "<eval>", vars).`as`(Any::class.java)
 
     private fun executeScriptSource(source: Source, vars: Map<String, Any?>): Any? =
-        withBindings(vars) { it.eval(source).`as`(Any::class.java) }
+        evalScoped(source.characters, source.name, vars).`as`(Any::class.java)
 
     fun createContext(vars: Map<String, Any?>): Context {
         // initialize the warm-up context

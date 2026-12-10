@@ -2,7 +2,6 @@ package io.github.zzzyyylllty.sertraline.command
 
 import io.github.zzzyyylllty.sertraline.Sertraline
 import io.github.zzzyyylllty.sertraline.logger.sendStringAsComponent
-import io.github.zzzyyylllty.sertraline.manager.ItemManager
 import io.github.zzzyyylllty.sertraline.manager.ManagerConfig
 import io.github.zzzyyylllty.sertraline.manager.ManagerType
 import io.github.zzzyyylllty.sertraline.manager.SubManagerType
@@ -63,42 +62,17 @@ object ManagerCommand {
     @CommandBody
     val use = subCommand {
         dynamic("type") {
-            suggestion<CommandSender> { _, _ -> listOf("public", "private") }
+            suggestion<CommandSender>(uncheck = true) { _, _ -> listOf("public", "private") }
             execute<CommandSender> { sender, context, _ ->
-                val type = context["type"]
-                val managerType = ManagerType.fromAlias(type)
-                if (managerType == null) {
-                    sender.sendStringAsComponent(sender.langText("Manager_Use_Invalid", type))
-                    return@execute
-                }
-                val sub = SubManagerType.PERSISTENT
-                val name = sender.name
-                playerManager[name] = managerType.name.lowercase()
-                playerSub[name] = sub.name.lowercase()
-                playerUuid.remove(name)
-                sender.sendStringAsComponent(sender.langText("Manager_Use_Set", managerType.name.lowercase(), sub.name.lowercase()))
+                setScope(sender, context["type"], "persistent")
             }
-        }
-        dynamic("sub") {
-            suggestion<CommandSender> { _, _ -> listOf("persistent", "temporary", "pers", "temp", "p", "t") }
-            execute<CommandSender> { sender, context, _ ->
-                val type = context["type"]
-                val subStr = context["sub"]
-                val managerType = ManagerType.fromAlias(type)
-                if (managerType == null) {
-                    sender.sendStringAsComponent(sender.langText("Manager_Use_Invalid", type))
-                    return@execute
+            dynamic("sub", optional = true) {
+                suggestion<CommandSender>(uncheck = true) { _, _ ->
+                    listOf("persistent", "temporary", "pers", "temp", "p", "t")
                 }
-                val subType = SubManagerType.fromAlias(subStr)
-                if (subType == null) {
-                    sender.sendStringAsComponent(sender.langText("Manager_Use_Invalid_Sub", subStr))
-                    return@execute
+                execute<CommandSender> { sender, context, _ ->
+                    setScope(sender, context["type"], context["sub"])
                 }
-                val name = sender.name
-                playerManager[name] = managerType.name.lowercase()
-                playerSub[name] = subType.name.lowercase()
-                playerUuid.remove(name)
-                sender.sendStringAsComponent(sender.langText("Manager_Use_Set", managerType.name.lowercase(), subType.name.lowercase()))
             }
         }
     }
@@ -117,38 +91,31 @@ object ManagerCommand {
     @CommandBody
     val create = subCommand {
         dynamic("itemId") {
-            execute<CommandSender> { sender, context, _ ->
-                val itemId = context["itemId"]
-                sender.sendStringAsComponent(sender.langText("Manager_Create_Error_PublicPersistent"))
+            execute<CommandSender> { sender, _, _ ->
+                sender.sendStringAsComponent("<yellow>Usage: /manager create <id> <json></yellow>")
             }
-        }
-        dynamic("jsonBody") {
-            suggestion<CommandSender> { _, _ ->
-                listOf("""{"xbuilder:{material:stone}}""")
-            }
-            execute<CommandSender> { sender, context, _ ->
-                val itemId = context["itemId"]
-                val jsonBody = context["jsonBody"]
-                val name = sender.name
-                val type = ManagerType.fromAlias(playerManager[name] ?: ManagerConfig.defaultScope)
-                    ?: ManagerType.PUBLIC
-                val sub = SubManagerType.fromAlias(playerSub[name] ?: ManagerConfig.defaultSub)
-                    ?: SubManagerType.PERSISTENT
+            dynamic("jsonBody") {
+                execute<CommandSender> { sender, context, _ ->
+                    val itemId = context["itemId"]
+                    val jsonBody = context["jsonBody"]
+                    val type = resolveType(sender.name)
+                    val sub = resolveSub(sender.name)
+                    val selectedUuid = playerUuid[sender.name]
 
-                submitAsync {
-                    try {
-                        val data: Map<String, Any?> = jsonUtils.fromJson(jsonBody, linkedHashMapStringType) ?: linkedMapOf()
-                        val uuid = if (type == ManagerType.PRIVATE) {
-                            resolveCommandUuid(sender, name)
-                        } else null
-                        Sertraline.manager.createItem(type, sub, itemId, data, uuid)
-                        sender.sendStringAsComponent(sender.langText("Manager_Create_Success", itemId))
-                    } catch (e: UnsupportedOperationException) {
-                        sender.sendStringAsComponent(sender.langText("Manager_Create_Error_PublicPersistent"))
-                    } catch (e: IllegalStateException) {
-                        sender.sendStringAsComponent("<red>${e.message}</red>")
-                    } catch (e: Exception) {
-                        sender.sendStringAsComponent("<red>Failed to create item: ${e.message}</red>")
+                    submitAsync {
+                        try {
+                            val data = jsonUtils.fromJson<LinkedHashMap<String, Any?>>(jsonBody, linkedHashMapStringType)
+                                ?: throw IllegalArgumentException("Expected a JSON object")
+                            val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, selectedUuid) else null
+                            Sertraline.manager.createItem(type, sub, itemId, data, uuid)
+                            sender.sendStringAsComponent(sender.langText("Manager_Create_Success", itemId))
+                        } catch (e: UnsupportedOperationException) {
+                            sender.sendStringAsComponent(sender.langText("Manager_Create_Error_PublicPersistent"))
+                        } catch (e: IllegalStateException) {
+                            sender.sendStringAsComponent("<red>${e.message}</red>")
+                        } catch (e: Exception) {
+                            sender.sendStringAsComponent("<red>Failed to create item: ${e.message}</red>")
+                        }
                     }
                 }
             }
@@ -157,39 +124,41 @@ object ManagerCommand {
 
     @CommandBody
     val clone = subCommand {
+        val usage = "<yellow>Usage: /manager clone <templateId> <newId></yellow>"
         dynamic("templateId") {
-            suggestion<CommandSender> { sender, _ ->
-                suggestItemIds(sender)
+            suggestion<CommandSender>(uncheck = true) { sender, _ -> suggestItemIds(sender) }
+            execute<CommandSender> { sender, _, _ ->
+                sender.sendStringAsComponent(usage)
             }
-            execute<CommandSender> { sender, context, _ ->
-                sender.sendStringAsComponent("<yellow>Usage: /manager clone <templateId> <newId></yellow>")
-            }
-        }
-        dynamic("newId") {
-            execute<CommandSender> { sender, context, _ ->
-                val templateId = context["templateId"]
-                val newId = context["newId"]
-                val name = sender.name
-                val type = resolveType(name)
-                val sub = resolveSub(name)
+            dynamic("newId") {
+                execute<CommandSender> { sender, context, _ ->
+                    val templateId = context["templateId"]
+                    val newId = context["newId"]
+                    if (newId.any(Char::isWhitespace)) {
+                        sender.sendStringAsComponent(usage)
+                        return@execute
+                    }
+                    val type = resolveType(sender.name)
+                    val sub = resolveSub(sender.name)
+                    val selectedUuid = playerUuid[sender.name]
 
-                submitAsync {
-                    try {
-                        val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, name) else null
-                        val template = Sertraline.manager.getItem(type, sub, templateId, uuid)
-                        if (template == null) {
-                            sender.sendStringAsComponent(sender.langText("Manager_Info_Not_Found", templateId))
-                            return@submitAsync
+                    submitAsync {
+                        try {
+                            val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, selectedUuid) else null
+                            val template = Sertraline.manager.getItem(type, sub, templateId, uuid)
+                            if (template == null) {
+                                sender.sendStringAsComponent(sender.langText("Manager_Info_Not_Found", templateId))
+                                return@submitAsync
+                            }
+                            Sertraline.manager.createItem(type, sub, newId, template.data, uuid)
+                            sender.sendStringAsComponent(sender.langText("Manager_Create_Success", newId))
+                        } catch (e: UnsupportedOperationException) {
+                            sender.sendStringAsComponent(sender.langText("Manager_Create_Error_PublicPersistent"))
+                        } catch (e: IllegalStateException) {
+                            sender.sendStringAsComponent("<red>${e.message}</red>")
+                        } catch (e: Exception) {
+                            sender.sendStringAsComponent("<red>Failed to clone item: ${e.message}</red>")
                         }
-                        val data = template.data.toMap()
-                        Sertraline.manager.createItem(type, sub, newId, data, uuid)
-                        sender.sendStringAsComponent(sender.langText("Manager_Create_Success", newId))
-                    } catch (e: UnsupportedOperationException) {
-                        sender.sendStringAsComponent(sender.langText("Manager_Create_Error_PublicPersistent"))
-                    } catch (e: IllegalStateException) {
-                        sender.sendStringAsComponent("<red>${e.message}</red>")
-                    } catch (e: Exception) {
-                        sender.sendStringAsComponent("<red>Failed to clone item: ${e.message}</red>")
                     }
                 }
             }
@@ -199,17 +168,16 @@ object ManagerCommand {
     @CommandBody
     val delete = subCommand {
         dynamic("itemId") {
-            suggestion<CommandSender> { sender, _ ->
-                suggestItemIds(sender)
-            }
+            suggestion<CommandSender>(uncheck = true) { sender, _ -> suggestItemIds(sender) }
             execute<CommandSender> { sender, context, _ ->
                 val itemId = context["itemId"]
                 val name = sender.name
                 val type = resolveType(name)
                 val sub = resolveSub(name)
+                val selectedUuid = playerUuid[name]
                 submitAsync {
                     try {
-                        val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, name) else null
+                        val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, selectedUuid) else null
                         if (Sertraline.manager.deleteItemResult(type, sub, itemId, uuid)) {
                             sender.sendStringAsComponent(sender.langText("Manager_Delete_Success", itemId))
                         } else {
@@ -229,7 +197,7 @@ object ManagerCommand {
             val name = sender.name
             val type = resolveType(name)
             val sub = resolveSub(name)
-            val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, name) else null
+            val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender) else null
 
             val items = when (type) {
                 ManagerType.PUBLIC -> Sertraline.manager.public.getAll(sub)
@@ -254,14 +222,30 @@ object ManagerCommand {
     @CommandBody
     val info = subCommand {
         dynamic("itemId") {
-            suggestion<CommandSender> { sender, _ ->
-                suggestItemIds(sender)
-            }
+            suggestion<CommandSender>(uncheck = true) { sender, _ -> suggestItemIds(sender) }
             execute<CommandSender> { sender, context, _ ->
                 val itemId = context["itemId"]
                 showInfo(sender, itemId)
             }
         }
+    }
+
+    private fun setScope(sender: CommandSender, type: String, sub: String) {
+        val managerType = ManagerType.fromAlias(type)
+        if (managerType == null) {
+            sender.sendStringAsComponent(sender.langText("Manager_Use_Invalid", type))
+            return
+        }
+        val subType = SubManagerType.fromAlias(sub)
+        if (subType == null) {
+            sender.sendStringAsComponent(sender.langText("Manager_Use_Invalid_Sub", sub))
+            return
+        }
+        val name = sender.name
+        playerManager[name] = managerType.name.lowercase()
+        playerSub[name] = subType.name.lowercase()
+        playerUuid.remove(name)
+        sender.sendStringAsComponent(sender.langText("Manager_Use_Set", managerType.name.lowercase(), subType.name.lowercase()))
     }
 
     private fun CommandSender.langText(node: String, vararg args: Any): String {
@@ -272,7 +256,7 @@ object ManagerCommand {
         val name = sender.name
         val type = resolveType(name)
         val sub = resolveSub(name)
-        val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, name) else null
+        val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender) else null
         val item = Sertraline.manager.getItem(type, sub, itemId, uuid)
         if (item == null) {
             sender.sendStringAsComponent(sender.langText("Manager_Info_Not_Found", itemId))
@@ -291,7 +275,7 @@ object ManagerCommand {
         val type = resolveType(name)
         val sub = resolveSub(name)
         return try {
-            val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender, name) else null
+            val uuid = if (type == ManagerType.PRIVATE) resolveCommandUuid(sender) else null
             when (type) {
                 ManagerType.PUBLIC -> Sertraline.manager.public.getAll(sub).keys.toList()
                 ManagerType.PRIVATE -> Sertraline.manager.privateManager.cachedIds(uuid!!, sub)
@@ -316,9 +300,8 @@ object ManagerCommand {
     }
 
     @Throws(IllegalStateException::class)
-    private fun resolveCommandUuid(sender: CommandSender, playerName: String): String {
-        val switchUuid = playerUuid[playerName]
-        if (!switchUuid.isNullOrBlank()) return switchUuid
+    private fun resolveCommandUuid(sender: CommandSender, selectedUuid: String? = playerUuid[sender.name]): String {
+        if (!selectedUuid.isNullOrBlank()) return selectedUuid
         if (sender is Player) return sender.uniqueId.toString()
         val auto = ManagerConfig.autoUuid
         if (auto.isNotBlank()) return auto

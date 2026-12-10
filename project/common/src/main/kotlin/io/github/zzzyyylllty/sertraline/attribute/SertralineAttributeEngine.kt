@@ -2,8 +2,10 @@ package io.github.zzzyyylllty.sertraline.attribute
 
 import io.github.zzzyyylllty.sertraline.attribute.data.*
 import io.github.zzzyyylllty.sertraline.config.common.SertralineSettings
+import io.github.zzzyyylllty.sertraline.config.common.SettingsSnapshot
 import io.github.zzzyyylllty.sertraline.item.itemSerializer
 import org.bukkit.Bukkit
+import org.bukkit.entity.EntityType
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import java.util.UUID
@@ -14,6 +16,7 @@ object SertralineAttributeEngine {
     private data class Values(val totals: Map<String, Double>, val bases: Map<String, Double>)
     private data class CachedValues(val snapshot: AttributeRegistry.Snapshot, val values: Map<String, Double>)
     private data class CachedBase(val snapshot: AttributeRegistry.Snapshot, val due: Long, val value: Double)
+    private data class VanillaSyncState(val settings: SettingsSnapshot, val active: Boolean)
     private val totals = ConcurrentHashMap<UUID, CachedValues>()
     private val external = ConcurrentHashMap<UUID, ConcurrentHashMap<String, AttributeModifier>>()
     private val tracked = hashMapOf<UUID, LivingEntity>()
@@ -27,12 +30,51 @@ object SertralineAttributeEngine {
     val enabled: Boolean get() = SertralineSettings.rawBoolean("attribute.enable", true)
     internal val providerName: String get() = "sertraline-attribute"
     fun vanillaSyncModeName(): String = SertralineSettings.rawString("attribute.vanilla-sync", "auto").lowercase()
-    fun vanillaSyncActive(): Boolean = when (vanillaSyncModeName()) {
-        "false", "off", "no", "0", "none" -> false
-        "true", "on", "yes", "1", "always" -> true
-        else -> !ChotenAttributeProvider.available && !runCatching {
-            Class.forName("io.lumine.mythic.lib.api.player.MMOPlayerData")
-        }.isSuccess
+
+    /**
+     * MythicLib presence, resolved once.
+     *
+     * `Class.forName` on a class that is *absent* is not a cheap miss on Paper: the plugin class loader walks
+     * its whole loader group (Locking/SimpleList/Spigot groups) taking each group's read lock on the way. Doing
+     * that per entity per refresh made the attribute pulse sit behind a class-loader lock on the main thread,
+     * which is what anti-cheats report as a server stall. Neither the installed plugin set nor the classpath
+     * changes while the server runs, so a single lookup plus a negative-result memo covers it.
+     */
+    private val mythicLibPresent: Boolean by lazy {
+        runCatching { Class.forName("io.lumine.mythic.lib.api.player.MMOPlayerData") }.isSuccess
+    }
+
+    private val vanillaSyncState = java.util.concurrent.atomic.AtomicReference<VanillaSyncState?>(null)
+
+    /**
+     * Vanilla-sync mode and the plugin-presence probe behind it, memoized against the settings snapshot they
+     * were read from. The config value is constant for the lifetime of a snapshot, so re-reading (and, in `auto`
+     * mode, re-probing) on every refresh bought nothing but a class-loader round trip.
+     */
+    private fun resolvedVanillaSync(): VanillaSyncState {
+        val settings = SertralineSettings.currentSnapshot()
+        vanillaSyncState.get()?.let { if (it.settings === settings) return it }
+        val mode = vanillaSyncModeName()
+        val active = when (mode) {
+            "false", "off", "no", "0", "none" -> false
+            "true", "on", "yes", "1", "always" -> true
+            else -> !ChotenAttributeProvider.available && !mythicLibPresent
+        }
+        return VanillaSyncState(settings, active).also { vanillaSyncState.set(it) }
+    }
+
+    fun vanillaSyncActive(): Boolean = resolvedVanillaSync().active
+
+    /**
+     * Resolves the reflection handles and the vanilla-sync memo up front, from the enable path.
+     *
+     * Both are one-time costs that used to land inside the first refresh instead. Paying them here keeps them
+     * out of a tick, where a class-loader walk on the main thread is what the anti-cheat timer sees.
+     */
+    fun warmUp() {
+        mythicLibPresent
+        tagSupport
+        resolvedVanillaSync()
     }
 
     fun refresh(entity: LivingEntity, itemList: Map<String, ItemBound>) {
@@ -41,7 +83,7 @@ object SertralineAttributeEngine {
         try {
             tracked[entity.uniqueId] = entity
             if (!enabled) {
-                AttributeVanillaSync.clear(entity)
+                AttributeVanillaSync.apply(entity, emptyMap())
                 totals.remove(entity.uniqueId)
                 return
             }
@@ -75,7 +117,7 @@ object SertralineAttributeEngine {
 
     fun refresh(entity: LivingEntity) {
         check(Bukkit.isPrimaryThread()) { "Use the server thread" }
-        refresh(entity, equipment(entity))
+        refresh(entity, if (enabled) equipment(entity) else emptyMap())
     }
 
     fun getValue(entity: LivingEntity, attributeId: String): Double {
@@ -155,6 +197,17 @@ object SertralineAttributeEngine {
 
     fun restoreAllOnline() {
         tracked.values.toList().forEach { clear(it) }
+    }
+
+    internal fun applyReloadSettings(wasSyncActive: Boolean) {
+        check(Bukkit.isPrimaryThread()) { "Use the server thread" }
+        val syncActive = enabled && vanillaSyncActive()
+        if (syncActive == wasSyncActive) return
+        // Mobs can have a long refresh interval. Apply the switch immediately and keep their external registrations.
+        for (entity in tracked.values.toList()) {
+            if (!syncActive) AttributeVanillaSync.apply(entity, emptyMap())
+            else if (entity !is Player && entity.isValid && !entity.isDead) refreshSafely(entity)
+        }
     }
 
     fun pulse() {
@@ -268,17 +321,48 @@ object SertralineAttributeEngine {
         return type.entities.any { it == id || it == entity.type.name.lowercase() || matchesTag(it, entity) }
     }
 
+    /**
+     * Handles for the 1.13+ tag API, resolved once.
+     *
+     * These were looked up on every call: `Class.forName` twice plus a full scan of `Bukkit`'s (several hundred)
+     * public methods, for every tag-qualified attribute of every entity, every refresh. Tags are registry data
+     * fixed for the server's lifetime, so one resolution and a per-id memo is all this needs.
+     */
+    private class TagSupport(
+        val keyConstructor: java.lang.reflect.Constructor<*>,
+        val getTag: java.lang.reflect.Method,
+        val isTagged: java.lang.reflect.Method,
+    )
+
+    private val tagSupport: TagSupport? by lazy {
+        runCatching {
+            val keyClass = Class.forName("org.bukkit.NamespacedKey")
+            TagSupport(
+                keyClass.getConstructor(String::class.java, String::class.java),
+                Bukkit::class.java.methods.first { it.name == "getTag" && it.parameterCount == 3 },
+                Class.forName("org.bukkit.Tag").methods.first { it.name == "isTagged" },
+            )
+        }.getOrNull()
+    }
+
+    private val tagCache = ConcurrentHashMap<String, Any>()
+    private val TAG_MISSING = Any()
+
     private fun matchesTag(id: String, entity: LivingEntity): Boolean {
         if (!id.startsWith('#')) return false
-        return runCatching {
-            val keyClass = Class.forName("org.bukkit.NamespacedKey")
+        val support = tagSupport ?: return false
+        val tag = tagCache[id] ?: run {
             val raw = id.drop(1)
-            val key = keyClass.getConstructor(String::class.java, String::class.java).newInstance(raw.substringBefore(':', "minecraft"), raw.substringAfter(':'))
-            val method = Bukkit::class.java.methods.first { it.name == "getTag" && it.parameterCount == 3 }
-            val tag = method.invoke(null, "entity_types", key, org.bukkit.entity.EntityType::class.java) ?: return@runCatching false
-            val tagged = Class.forName("org.bukkit.Tag").methods.first { it.name == "isTagged" }
-            tagged.invoke(tag, entity.type) == true
-        }.getOrDefault(false)
+            val key = runCatching {
+                support.keyConstructor.newInstance(raw.substringBefore(':', "minecraft"), raw.substringAfter(':'))
+            }.getOrNull()
+            val resolved = key?.let {
+                runCatching { support.getTag.invoke(null, "entity_types", it, EntityType::class.java) }.getOrNull()
+            }
+            (resolved ?: TAG_MISSING).also { tagCache[id] = it }
+        }
+        if (tag === TAG_MISSING) return false
+        return runCatching { support.isTagged.invoke(tag, entity.type) == true }.getOrDefault(false)
     }
 
     private fun equipment(entity: LivingEntity): Map<String, ItemBound> {

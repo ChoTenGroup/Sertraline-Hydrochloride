@@ -1,5 +1,5 @@
 # 默认战斗武器 / Default combat weapons
-# Main hand only. Requires attributes/default.yml and global-listeners/default-combat.yml.
+# Main hand only. The built-in combat pack reads settings/default-combat.yml.
 
 combat_guard_sword:
   attribute-modifiers:

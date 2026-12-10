@@ -17,12 +17,19 @@ object AttributeRegistry {
             .filter { it > 0 }.minOrNull() ?: Long.MAX_VALUE
     }
 
-    private val builtins = java.util.Collections.unmodifiableMap(builtinTypes().associate { it.id to freeze(it) })
+    private val vanillaBuiltins = builtinTypes().associate { it.id to freeze(it) }
+    private val builtinIds = vanillaBuiltins.keys + DefaultCombatPack.ids
     private val apiTypes = linkedMapOf<String, AttributeType>()
     private val apiOperations = linkedMapOf<String, AttributeExpression>()
     private var configTypes: Map<String, AttributeType> = emptyMap()
     private var configOperations: Map<String, AttributeExpression> = emptyMap()
-    @Volatile private var state = Snapshot(builtins, emptyMap())
+    private data class Published(val snapshot: Snapshot, val combat: DefaultCombatPack.Settings)
+    @Volatile private var published = Published(
+        Snapshot(java.util.Collections.unmodifiableMap(vanillaBuiltins + DefaultCombatPack.defaults.types), emptyMap()),
+        DefaultCombatPack.defaults,
+    )
+    private val state: Snapshot get() = published.snapshot
+    internal val combatSettings: DefaultCombatPack.Settings get() = published.combat
     private val validId = Regex("^(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+$")
 
     fun isValidId(id: String): Boolean = validId.matches(id)
@@ -36,22 +43,32 @@ object AttributeRegistry {
     fun all(): List<AttributeType> = state.types.values.sortedBy { it.id }
     fun ids(): Set<String> = state.types.keys.toSet()
     fun size(): Int = state.types.size
-    fun builtinIds(): Set<String> = builtins.keys.toSet()
+    fun builtinIds(): Set<String> = builtinIds.toSet()
+    fun isBuiltin(id: String): Boolean = normalizeId(id) in builtinIds
     fun isVanillaSuppressed(id: String): Boolean {
         val type = get(id) ?: return false
         return type.vanillaName != null && state.types.values.any {
-            it.id != type.id && it.vanillaName == type.vanillaName && it.id in builtins
+            it.id != type.id && it.vanillaName == type.vanillaName && it.id in vanillaBuiltins
         }
     }
 
     @Synchronized
-    fun register(type: AttributeType, source: RegistrationSource = RegistrationSource.API): Boolean {
-        val normalized = freeze(type.copy(id = normalizeId(type.id), operations = type.operations.map(AttributeDefinitionParser::operation)))
-        if (!isValidId(normalized.id) || normalized.id in builtins) return false
-        val candidate = state.types + (normalized.id to normalized)
+    fun register(type: AttributeType, source: RegistrationSource = RegistrationSource.API): Boolean =
+        registerAll(listOf(type), source)
+
+    @Synchronized
+    internal fun registerAll(types: Collection<AttributeType>, source: RegistrationSource = RegistrationSource.API): Boolean {
+        val normalized = linkedMapOf<String, AttributeType>()
+        for (type in types) {
+            val id = normalizeId(type.id)
+            if (!isValidId(id) || id in builtinIds || id in normalized) return false
+            normalized[id] = freeze(type.copy(id = id, operations = type.operations.map(AttributeDefinitionParser::operation)))
+        }
+        if (normalized.isEmpty()) return true
+        val candidate = if (source == RegistrationSource.CONFIG) state.types + normalized + apiTypes else state.types + normalized
         if (runCatching { validate(candidate, state.operations) }.isFailure) return false
-        if (source == RegistrationSource.CONFIG) configTypes = configTypes + (normalized.id to normalized)
-        else apiTypes[normalized.id] = normalized
+        if (source == RegistrationSource.CONFIG) configTypes = configTypes + normalized
+        else apiTypes.putAll(normalized)
         rebuild()
         return true
     }
@@ -59,7 +76,7 @@ object AttributeRegistry {
     @Synchronized
     fun unregister(id: String): Boolean {
         val key = normalizeId(id)
-        if (key in builtins || key !in state.types) return false
+        if (key in builtinIds || key !in state.types) return false
         if (runCatching { validate(state.types - key, state.operations) }.isFailure) return false
         apiTypes.remove(key)
         configTypes = configTypes - key
@@ -99,22 +116,32 @@ object AttributeRegistry {
 
     @Synchronized
     fun validateConfig(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>) {
-        require(types.keys.none { it in builtins }) { "Builtin attribute override" }
-        validate(builtins + types + apiTypes, operations + apiOperations)
+        configSnapshot(types, operations, combatSettings)
     }
 
     @Synchronized
-    fun configSnapshot(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>): Snapshot {
-        validateConfig(types, operations)
-        return Snapshot(builtins + types + apiTypes, operations + apiOperations)
+    fun configSnapshot(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>): Snapshot =
+        configSnapshot(types, operations, combatSettings)
+
+    @Synchronized
+    internal fun configSnapshot(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>,
+                                combat: DefaultCombatPack.Settings): Snapshot {
+        require(types.keys.none { it in builtinIds }) { "Builtin attribute override" }
+        return buildSnapshot(types, operations, combat).also { validate(it.types, it.operations) }
     }
 
     @Synchronized
-    fun publishConfig(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>) {
-        validateConfig(types, operations)
-        configTypes = types.mapValues { freeze(it.value) }
+    fun publishConfig(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>) =
+        publishConfig(types, operations, combatSettings)
+
+    @Synchronized
+    internal fun publishConfig(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>,
+                               combat: DefaultCombatPack.Settings) {
+        val frozen = types.mapValues { freeze(it.value) }
+        val snapshot = configSnapshot(frozen, operations, combat)
+        configTypes = frozen
         configOperations = operations.toMap()
-        rebuild()
+        published = Published(snapshot, combat)
         AttributeExpressions.clearWarnings()
     }
 
@@ -122,15 +149,17 @@ object AttributeRegistry {
     fun resetToBuiltins() {
         configTypes = emptyMap()
         configOperations = emptyMap()
-        rebuild()
+        rebuild(DefaultCombatPack.defaults)
     }
 
-    private fun rebuild() {
-        state = Snapshot(
-            java.util.Collections.unmodifiableMap(builtins + configTypes + apiTypes),
-            java.util.Collections.unmodifiableMap(configOperations + apiOperations)
-        )
+    private fun rebuild(combat: DefaultCombatPack.Settings = combatSettings) {
+        published = Published(buildSnapshot(configTypes, configOperations, combat), combat)
     }
+
+    private fun buildSnapshot(types: Map<String, AttributeType>, operations: Map<String, AttributeExpression>,
+                              combat: DefaultCombatPack.Settings): Snapshot =
+        Snapshot(java.util.Collections.unmodifiableMap(vanillaBuiltins + combat.types + types + apiTypes),
+            java.util.Collections.unmodifiableMap(operations + apiOperations))
 
     private fun freeze(type: AttributeType) = type.copy(
         operations = java.util.Collections.unmodifiableList(type.operations.toList()),

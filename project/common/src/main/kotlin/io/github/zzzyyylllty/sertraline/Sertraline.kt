@@ -1,5 +1,6 @@
 package io.github.zzzyyylllty.sertraline
 
+import io.github.zzzyyylllty.sertraline.attribute.DefaultCombatPack
 import io.github.zzzyyylllty.sertraline.api.SertralineAPI
 import io.github.zzzyyylllty.sertraline.api.SertralineAPIImpl
 import io.github.zzzyyylllty.sertraline.config.ConfigUtil
@@ -438,6 +439,8 @@ object Sertraline : Plugin() {
         registerNativeAdapter()
         registerNativeTagAdapter()
         registerNativeAttributeProviders()
+        // Resolve the attribute engine's one-time reflection/probe costs off the tick path
+        runCatching { SertralineAttributeEngine.warmUp() }
         try {
             reloadCustomConfig(false)
         } catch (e: Exception) {
@@ -477,6 +480,7 @@ object Sertraline : Plugin() {
     }
 
     private fun runReload(sender: CommandSender?) {
+        DefaultCombatPack.warnLegacyFiles()
         val configuration = SertralineConfigManager.prepare()
         val customEvents = ConfigReloadGuard.prepare("custom-events.yml")
         val itemManagers = ConfigReloadGuard.prepare("manager.yml")
@@ -556,10 +560,12 @@ object Sertraline : Plugin() {
 
         onServerThread {
             check(!disabling) { "Plugin was disabled during reload" }
+            val wasAttributeSyncActive = SertralineAttributeEngine.enabled && SertralineAttributeEngine.vanillaSyncActive()
             loadContext.publishToLive()
             CustomEventsConfig.publish(customEvents)
             ManagerConfig.publish(itemManagers)
             SertralineConfigManager.publish(configuration)
+            SertralineAttributeEngine.applyReloadSettings(wasAttributeSyncActive)
             devMode = SertralineSettings.debug
             allowAsyncLog = SertralineSettings.asyncLogging
 

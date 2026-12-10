@@ -1,5 +1,7 @@
 package io.github.zzzyyylllty.sertraline.config
 
+import io.github.zzzyyylllty.sertraline.attribute.AttributeRegistry
+import io.github.zzzyyylllty.sertraline.attribute.DefaultCombatPack
 import io.github.zzzyyylllty.sertraline.data.AbstractLoreFormat
 import io.github.zzzyyylllty.sertraline.data.CraftingStation
 import io.github.zzzyyylllty.sertraline.data.Level
@@ -24,6 +26,7 @@ class LoadContext {
     var attributeTypes: Map<String, io.github.zzzyyylllty.sertraline.attribute.data.AttributeType>? = null
     var attributeOperations: Map<String, io.github.zzzyyylllty.sertraline.attribute.data.AttributeExpression> = emptyMap()
     var attributes: io.github.zzzyyylllty.sertraline.attribute.AttributeRegistry.Snapshot? = null
+    internal var combatSettings: DefaultCombatPack.Settings? = null
 
     // ---- Locally added or overridden entries (candidate) ----
 
@@ -84,7 +87,7 @@ class LoadContext {
         val newItemCache = s.newItemCacheMap()
         newItemCache.putAll(itemCache)
 
-        attributeTypes?.let { io.github.zzzyyylllty.sertraline.attribute.AttributeRegistry.publishConfig(it, attributeOperations) }
+        attributeTypes?.let { AttributeRegistry.publishConfig(it, attributeOperations, combatSettings ?: AttributeRegistry.combatSettings) }
         s.mappings = newMappings
         s.tiers = newTiers
         s.types = newTypes

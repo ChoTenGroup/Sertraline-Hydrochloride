@@ -8,7 +8,6 @@ import io.github.zzzyyylllty.sertraline.config.loadItemFile as loadSertralineIte
 import io.github.zzzyyylllty.sertraline.data.ModernSItem
 import io.github.zzzyyylllty.sertraline.data.componentHelper
 import io.github.zzzyyylllty.sertraline.function.data.getSertralineId
-import io.github.zzzyyylllty.sertraline.item.itemSerializer
 import io.github.zzzyyylllty.sertraline.listener.sertraline.builder.ExternalItemProcessors
 import io.github.zzzyyylllty.sertraline.listener.sertraline.builder.ItemProcessor
 import io.github.zzzyyylllty.sertraline.listener.sertraline.builder.ItemProcessorManager
@@ -21,11 +20,9 @@ import io.github.zzzyyylllty.sertraline.item.sertralineVarItemBuilder
 import io.github.zzzyyylllty.sertraline.manager.ManagerRange
 import io.github.zzzyyylllty.sertraline.manager.ManagerType
 import io.github.zzzyyylllty.sertraline.manager.SubManagerType
-import io.github.zzzyyylllty.sertraline.util.ItemTagUtil.parseMapNBT
 import org.bukkit.entity.Player
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.inventory.ItemStack
-import taboolib.module.nms.getItemTag
 import taboolib.platform.util.serializeToByteArray
 import java.io.File
 
@@ -63,7 +60,6 @@ public interface SertralineAPI {
      * */
     fun isSameAsMinecraftMaterial(item: ItemStack): Boolean {
         val vanillaItem = ItemStack(item.type)
-        item.serialize()
         return item.getComponentsNMS() == vanillaItem.getComponentsNMS()
     }
 
@@ -120,11 +116,12 @@ public interface SertralineAPI {
     }
 
     /**
-     * Get Sertraline Item Object from ItemStack
+     * Get a registered Sertraline item from a stack. Returns null for an empty slot or an unregistered item.
      */
     @Deprecated("Use SertralineItemAPI instead", ReplaceWith("SertralineItemAPI.getItemFromStack"))
-     public fun getItemFromStack(item: ItemStack): ModernSItem? {
-        return Sertraline.itemMap[item.getSertralineId()] as? ModernSItem
+     public fun getItemFromStack(item: ItemStack?): ModernSItem? {
+        val id = item?.getSertralineId() ?: return null
+        return Sertraline.itemMap[id] as? ModernSItem
     }
 
     /**
@@ -178,14 +175,13 @@ public interface SertralineAPI {
     }
 
     /**
-     * Get a val value from a Sertraline item object
+     * Get a val value from a Sertraline item object. Returns null when the item or val is absent.
      * @param [sItem] Sertraline item object
      * @param [valId] Val key
      * @return The val value, or null if not found
      */
-    @Deprecated("Use SertralineItemAPI instead", ReplaceWith("SertralineItemAPI"))
-     public fun getVal(sItem: ModernSItem, valId: String): Any? {
-        return (sItem.getDeepData("sertraline:vals") as? Map<String, Any?>)?.get(valId)
+    public fun getVal(sItem: ModernSItem?, valId: String): Any? {
+        return SertralineItemAPI.getVal(sItem, valId)
     }
 
     /**
@@ -197,8 +193,7 @@ public interface SertralineAPI {
      * @return The val value, or null if the item is not a Sertraline item or the val is absent
      */
     public fun getValItemStack(itemStack: ItemStack, valId: String, player: Player? = null): Any? {
-        val sItem = itemSerializer(itemStack, player) ?: return null
-        return getVal(sItem as? ModernSItem ?: return null, valId)
+        return SertralineItemAPI.getValItemStack(itemStack, valId, player)
     }
 
     /**
@@ -207,12 +202,9 @@ public interface SertralineAPI {
      * @param [itemStack] Sertraline item
      * @param [varId] Var key
      * @return The var value, or null if not found
-     * @param [itemStack] Sertraline item
-     * @param [varId] Var key
-     * @return The var value, or null if not found
      */
     public fun getVar(itemStack: ItemStack, varId: String): Any? {
-        return itemStack.getItemTag(true)["sertraline_data"]?.parseMapNBT()?.get(varId)
+        return SertralineItemAPI.getVar(itemStack, varId)
     }
 
     /**
@@ -228,7 +220,7 @@ public interface SertralineAPI {
      * `false` - Not registered
      */
     public fun isRegisteredItem(itemStack: ItemStack): Boolean {
-        return Sertraline.itemMap[itemStack.getSertralineId()] != null
+        return isRegisteredItemStack(itemStack)
     }
 
     /**
@@ -237,7 +229,17 @@ public interface SertralineAPI {
      * `false` - Not registered
      */
     public fun isRegisteredItem(s: String): Boolean {
-        return Sertraline.itemMap[s] != null
+        return isRegisteredItemById(s)
+    }
+
+    /** Checks whether the Sertraline ID stored on the stack is registered. */
+    public fun isRegisteredItemStack(itemStack: ItemStack): Boolean {
+        return Sertraline.itemMap[itemStack.getSertralineId()] != null
+    }
+
+    /** Checks whether the given ID is registered. */
+    public fun isRegisteredItemById(id: String): Boolean {
+        return Sertraline.itemMap[id] != null
     }
 
     // ==================== Player Inventory Items ====================
@@ -438,12 +440,11 @@ public interface SertralineAPI {
     }
 
     /**
-     * Update a private item in the selected manager.
+     * Update a private item by explicit ID in the selected manager.
      * Persistent updates are written back to the private-item database.
      * @return The previous item, or null if the ID was not registered
      */
-    @Deprecated("Use SertralineItemAPI instead")
-    fun updateSItem(
+    fun updateSItemS(
         uuid: String,
         id: String,
         item: ModernSItem,
@@ -452,11 +453,26 @@ public interface SertralineAPI {
         return Sertraline.manager.privateManager.updateItem(uuid, id, item, sub)
     }
 
+    /** Update a private item using [ModernSItem.key] as its ID. */
+    fun updateSItemM(
+        uuid: String,
+        item: ModernSItem,
+        sub: SubManagerType = SubManagerType.PERSISTENT
+    ): ModernSItem? = updateSItemS(uuid, item.key, item, sub)
+
+    @Deprecated("Use updateSItemS instead", ReplaceWith("updateSItemS(uuid, id, item, sub)"))
+    fun updateSItem(
+        uuid: String,
+        id: String,
+        item: ModernSItem,
+        sub: SubManagerType = SubManagerType.PERSISTENT
+    ): ModernSItem? = updateSItemS(uuid, id, item, sub)
+
     /**
      * Update a private item using the item's key as its ID.
      * @return The previous item, or null if the ID was not registered
      */
-    @Deprecated("Use SertralineItemAPI instead")
+    @Deprecated("Use updateSItemM instead", ReplaceWith("updateSItemM(uuid, item, sub)"))
     fun updateSItem(
         uuid: String,
         item: ModernSItem,
@@ -475,42 +491,45 @@ public interface SertralineAPI {
         SertralineItemAPI.register(item, id)
     }
 
+    /** Updates a public registry entry by explicit ID and returns the previous Sertraline item, if any. */
+    fun updatePublicSItemS(id: String, item: ModernSItem): ModernSItem? {
+        return SertralineItemAPI.update(id, item) as? ModernSItem
+    }
+
+    /** Updates a public registry entry using [ModernSItem.key] as its ID. */
+    fun updatePublicSItemM(item: ModernSItem): ModernSItem? = updatePublicSItemS(item.key, item)
+
     /**
      * Update an item directly in itemMap (public-persistent).
      *
      * ⚠ Overload trap: `updateSItem("uuid-or-id", item)` binds to **this** method and writes to the
-     * public registry, not to the private-item database. For private items use
-     * [updateSItem]`(uuid, id, item, sub)` — three or four arguments. The two-argument and
-     * three-argument `(uuid, item, sub)` forms are easy to confuse because both take a [String]
-     * first, so the private-item variant is spelled out here deliberately.
+     * public registry. For private items use [updateSItemS] or [updateSItemM].
      * @return The previous item, or null if the ID was not registered
      */
-    @Deprecated("Use SertralineItemAPI instead")
+    @Deprecated("Use updatePublicSItemS instead", ReplaceWith("updatePublicSItemS(id, item)"))
     fun updateSItem(id: String, item: ModernSItem): ModernSItem? {
-        return SertralineItemAPI.update(id, item) as? ModernSItem
+        return updatePublicSItemS(id, item)
     }
 
     /**
      * Update an item directly in itemMap using the item's key as its ID.
      * @return The previous item, or null if the ID was not registered
      */
-    @Deprecated("Use SertralineItemAPI instead")
+    @Deprecated("Use updatePublicSItemM instead", ReplaceWith("updatePublicSItemM(item)"))
     fun updateSItem(item: ModernSItem): ModernSItem? {
         return updateSItem(item.key, item)
     }
 
     /**
-     * Update a **private** item, unambiguous alias of [updateSItem]`(uuid, id, item, sub)`.
-     *
-     * Provided so callers never hit the `String`-first overload trap above by accident.
+     * Update a private item by explicit ID.
      */
-    @Deprecated("Use SertralineItemAPI instead")
+    @Deprecated("Use updateSItemS instead", ReplaceWith("updateSItemS(uuid, id, item, sub)"))
     fun updatePrivateItem(
         uuid: String,
         id: String,
         item: ModernSItem,
         sub: SubManagerType = SubManagerType.PERSISTENT
-    ): ModernSItem? = Sertraline.manager.privateManager.updateItem(uuid, id, item, sub)
+    ): ModernSItem? = updateSItemS(uuid, id, item, sub)
 
     /**
      * Remove an item from itemMap

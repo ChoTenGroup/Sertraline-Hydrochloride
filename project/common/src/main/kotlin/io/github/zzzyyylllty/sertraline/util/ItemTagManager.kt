@@ -32,7 +32,7 @@ object ItemTagManager {
     fun initializeVanillaTags() {
         // Resolve the public Tag interface lazily so the Legacy build can run on 1.12.
         val tagClass = try {
-            Class.forName("org.bukkit.Tag", false, ItemTagManager::class.java.classLoader)
+            Class.forName("org.bukkit.Tag", false, Material::class.java.classLoader)
         } catch (_: ClassNotFoundException) {
             vanillaItemTags = emptyMap()
             return

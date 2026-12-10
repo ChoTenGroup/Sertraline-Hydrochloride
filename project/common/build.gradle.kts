@@ -25,6 +25,11 @@ dependencies {
     testRuntimeOnly("org.graalvm.js:js-language:${rootProject.libs.versions.graalvm.get()}")
     testRuntimeOnly("org.graalvm.truffle:truffle-runtime:${rootProject.libs.versions.graalvm.get()}")
     testRuntimeOnly("org.openjdk.nashorn:nashorn-core:${rootProject.libs.versions.nashorn.get()}")
+    if (platform == "paper") {
+        testRuntimeOnly(rootProject.libs.paperapi)
+    } else if (platform != "legacy12") {
+        testRuntimeOnly("ink.ptms.core:v12104:12104:universal")
+    }
     // Both legacy12 and spigot use the spigot source set (pure Bukkit API + fallback paths); only paper uses the paper source set
     if (platform != "paper") {
         compileOnly(project(":project:spigot", configuration = "spigotOutput"))
@@ -96,6 +101,7 @@ if (platform == "legacy12") {
         "**/util/SimpleRecipeHelper.kt",
         "**/config/loadRecipeFiles.kt",
         "**/listener/recipeBookListener.kt",
+        "**/listener/attribute/PersistentCombatProjectileSnapshot.kt",
         "**/listener/sertraline/itemRecipe.kt"
     )
     sourceSets["test"].kotlin.exclude("**/recipe/ItemResolverChoiceTest.kt")

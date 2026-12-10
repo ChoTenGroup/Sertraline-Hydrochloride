@@ -1,0 +1,27 @@
+# 内置战斗属性包 / Built-in combat pack
+# 修改后执行 /sertraline reload / Run /sertraline reload after editing.
+
+# Controls damage processing and new projectile snapshots. Attribute IDs stay registered.
+# 控制战斗结算和新发射物快照。属性 ID 仍保持注册。
+enabled: true
+
+# damage × defense-scale / (defense-scale + defense)
+defense-scale: 100.0
+
+# Decimal units / 小数单位。1.0 = 100%; 0.5 critical bonus = +50% damage.
+critical-chance-cap: 1.0
+critical-bonus-cap: 10.0
+
+# Keys below correspond to sertraline:<key>. / 下方键名对应 sertraline:<键名>。
+attributes:
+  physical_defense: {base: 0, min: 0, max: 10000}
+  magic_defense: {base: 0, min: 0, max: 10000}
+  fire_defense: {base: 0, min: 0, max: 10000}
+  poison_defense: {base: 0, min: 0, max: 10000}
+  fall_defense: {base: 0, min: 0, max: 10000}
+  physical_damage: {base: 0, min: 0, max: 10000}
+  magic_damage: {base: 0, min: 0, max: 10000}
+  fire_damage: {base: 0, min: 0, max: 10000}
+  poison_damage: {base: 0, min: 0, max: 10000}
+  critical_chance: {base: 0, min: 0, max: 1}
+  critical_bonus: {base: 0.5, min: 0, max: 10}

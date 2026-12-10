@@ -145,9 +145,11 @@ Methods are Java static methods, Kotlin companion methods, and JS `AttributeAPI`
 | `getAll(entity)` | Last snapshot |
 | `getAllWithDefaults(entity)` | All applicable values |
 | `getWeaponValue(entity, id)` | Value with current weapon contribution |
-| `getType(id)`, `getRegistered()`, `isRegistered(id)` | Definitions |
-| `register(type)`, `registerDefinition(id, map)`, `unregister(id)` | Manage definitions |
-| `registerOperation(id, expression)`, `unregisterOperation(id)` | Manage operations |
+| `getType(id)`, `getRegistered()`, `isRegistered(id)`, `isBuiltin(id)` | Look up definitions and check ownership |
+| `register(type)`, `registerDefinition(id, map)`, `unregister(id)` | Manage custom definitions |
+| `registerAttribute(id, name[, base[, min[, max]]])` | Register an attribute with a constant base |
+| `registerAttributes(types)` | Register a collection atomically, including definitions that depend on other entries in the batch |
+| `registerOperation(id, expression)`, `unregisterOperation(id)` | Manage operations. Registration accepts a string or an `AttributeExpression` |
 | `setModifier(entity, key, id, value[, type])` | Legacy units |
 | `setOperationModifier(entity, key, id, amount, operation)` | Decimal amounts |
 | `removeModifier(entity, key)`, `getModifiers(entity)` | External modifiers |
@@ -158,9 +160,12 @@ Methods are Java static methods, Kotlin companion methods, and JS `AttributeAPI`
 Use the server thread for entity access and immediate refresh/clear. Cached `getAll` reads are immutable.
 Modifier changes schedule refresh; call `refresh` on the server thread to read the result immediately.
 External modifiers last until removal, quit or shutdown. Definitions are immutable snapshots.
+Use your plugin's namespace for custom IDs. API registrations survive `/sertraline reload` for the current server run.
+Configure built-in combat attributes in [`settings/default-combat.yml`](DefaultCombatPack-en.md).
 
 ```java
-SertralineAttributeAPI.setOperationModifier(player, "skill:might", "demo:might", 5, "minecraft:add_value");
+SertralineAttributeAPI.registerAttribute("myplugin:might", "Might", 10, 0.0, 100.0);
+SertralineAttributeAPI.setOperationModifier(player, "myplugin:boost", "myplugin:might", 5, "minecraft:add_value");
 SertralineAttributeAPI.refresh(player);
-double value = SertralineAttributeAPI.getValue(player, "demo:might");
+double value = SertralineAttributeAPI.getValue(player, "myplugin:might");
 ```
